@@ -10469,7 +10469,9 @@ function caseContext(c, docs, maxBytes=150000){
 }
 function aiErr(e){
   const m = {not_granted:"المساعد لأعضاء المكتب الذين يملكون صلاحية «استخدام المساعد»؛ يمنحها مالك المكتب من صفحة «الموظفون والصلاحيات».", rate_limited:"وصلت لحد الاستخدام مؤقتاً. حاول بعد قليل.", prompt_too_large:"محتوى القضية أطول من اللازم. قلّل الملفات المختارة.", invalid_json:"جاء الرد بصيغة غير مكتملة. أعد المحاولة.", session_expired:"انتهت الجلسة. سجّل الدخول مجدداً.", refused:"اعتذر المساعد عن هذا الطلب. أعد صياغته."};
-  return m[e?.code] || "تعذّر الاتصال بالمساعد. أعد المحاولة.";
+  // (01/12) the server's own reason is shown under the general line: without it nobody could tell an empty balance from a stopped key
+  const why = [e?.code, e?.message].filter(x => x && typeof x === "string").join(" — ").replace(/sk-[A-Za-z0-9_-]+/g, "…").slice(0, 220);
+  return m[e?.code] || ("تعذّر الاتصال بالمساعد. أعد المحاولة." + (why ? " (السبب: " + why + ")" : ""));
 }
 const odText = (r) => typeof r.payload==="string" ? r.payload : (r.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("\n");
 async function readDocs(list, maxChars=12000){
