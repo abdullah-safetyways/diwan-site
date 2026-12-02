@@ -2820,7 +2820,7 @@ const visibleCase = (c) => !S.me || S.me.owner || S.me.legacy || (S.me.scope==="
 const VIEW_PERM = {crm:"crm.view", filing:"cases.view", cases:"cases.view", agenda:"cases.view", clients:"cases.view", review:"cases.edit", memos:"cases.view", retainers:"billing.view", finance:"billing.view", kpi:"kpi.view", learn:"learn.manage", sync:"sync.use"};
 function viewAllowed(v){
   if (!S.me) return v!=="staff" && v!=="vip";
-  if (v==="vip") return !!(S.me.allowed && (S.me.owner || S.me.legacy));
+  if (v==="vip") return !!(S.me.allowed && vipSee());
   if (!S.me.allowed) return false;
   if (v==="staff") return !!(S.me.owner || S.me.legacy);
   if (S.me.role==="client") return v==="portal";
@@ -2929,6 +2929,7 @@ function staffEditor(m){
       <label class="f">رقم هويته في ناجز (اختياري)<input class="inp mono" name="idNo" inputmode="numeric" value="${esc(m.idNo||"")}" placeholder="ليميّز الديوان موكّليه في قضاياه"></label>
       <label class="f">جواله (اختياري)<input class="inp num" name="phone" inputmode="tel" value="${esc(m.phone||"")}" placeholder="05xxxxxxxx — للتذكير بالمذكرات عبر واتساب"></label></div>
     <fieldset class="perm-grid"><legend class="lbl">الصلاحيات</legend>${PERMS.map(([k,l])=>`<label><input type="checkbox" name="p" value="${k}" ${perms.has(k)?"checked":""} ${m.role==="partner"?"disabled":""}> ${l}</label>`).join("")}</fieldset>
+    ${S.me?.owner ? `<label style="display:flex;gap:8px;align-items:center" data-viprow2 ${m.role==="client"||m.scope==="client"?"hidden":""}><input type="checkbox" name="vipView" ${m.vipView===true?"checked":""}> الاطلاع على القضايا الكبيرة السرية (قراءة فقط، بلا تعديل) — لا يدخل في أي دور، ويُمنح بالاسم</label>` : ""}
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="active" ${m.active!==false?"checked":""}> نشط (يستطيع الدخول)</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit">حفظ</button><button class="btn" type="button" data-scancel2>إلغاء</button><button class="btn ghost" type="button" data-sremove="${esc(m.uid)}" style="color:var(--crit)">إزالة من الفريق</button></div></form>`;
 }
@@ -2952,7 +2953,7 @@ function bindStaff(){
     f.onsubmit = async (e) => { e.preventDefault(); const uid = f.dataset.sform2; const members = {...(S.office?.staff?.members||{})}; const role = f.elements.role.value;
       const co = f.elements.company ? portalCompanies().find(x=>x.id===f.elements.company.value) : null; const scope = f.elements.scope.value;
       if (scope==="client" && !co) { toast("اختر الشركة التي يمثّلها"); return; }
-      members[uid] = {...members[uid], role, scope, label:f.elements.label.value.trim(), idNo:fromHindi(f.elements.idNo.value).replace(/\D/g,"")||null, phone:fromHindi(f.elements.phone.value).trim()||null, active:f.elements.active.checked, perms: role==="partner" ? ALL_PERMS : [...f.querySelectorAll('input[name="p"]:checked')].map(x=>x.value), editedAt:new Date().toISOString(), clientKey: scope==="client" ? co.key : null, engagementId: scope==="client" ? (co.eng||null) : null};
+      members[uid] = {...members[uid], role, scope, label:f.elements.label.value.trim(), idNo:fromHindi(f.elements.idNo.value).replace(/\D/g,"")||null, phone:fromHindi(f.elements.phone.value).trim()||null, active:f.elements.active.checked, perms: role==="partner" ? ALL_PERMS : [...f.querySelectorAll('input[name="p"]:checked')].map(x=>x.value), editedAt:new Date().toISOString(), vipView: scope!=="client" && role!=="client" && (f.elements.vipView ? f.elements.vipView.checked : members[uid]?.vipView===true), clientKey: scope==="client" ? co.key : null, engagementId: scope==="client" ? (co.eng||null) : null};
       if (await saveStaff(members, "حُفظت الصلاحيات")) { UI.edit = null; render(); } };
   });
   document.querySelectorAll("[data-sremove]").forEach(b=>b.onclick=async()=>{ if (!b.dataset.armed) { b.dataset.armed="1"; b.textContent="تأكيد الإزالة"; return; } const members = {...(S.office?.staff?.members||{})}; delete members[b.dataset.sremove]; if (await saveStaff(members, "أُزيل من الفريق")) { UI.edit = null; render(); } });
@@ -9952,10 +9953,13 @@ function bindPoa(){
 //   الموعد يُضاف ويُعدَّل ويُحذف وحده (openVipSession) ولا يمسه نموذج القضية؛ وما سُجّل للمتهم في جلسة يبقى معها ولو تغيّر تاريخها.
 //   clients[] و ids[] تبقيان (أسماء وهويات بالترتيب) لما كُتب قبل ذلك.
 const vipOwner = () => !!(S.me?.owner || S.me?.legacy);
+// (02/12، عبدالله: «خانة في الصلاحيات تعطي أحد الأشخاص الإطلاع على تفاصيل القضايا الكبيرة») من أشّر له المالك «الاطلاع على القضايا الكبيرة»
+// في صفحة الصلاحيات يقرأ السجل ويطبع أوراقه ولا يغيّر فيه شيئاً؛ والقاعدة نفسها تحكم ذلك (0015: القراءة له، والكتابة للمالك وحده).
+const vipSee = () => vipOwner() || !!(S.me?.allowed && S.me.uid && S.me.scope !== "client" && S.me.role !== "client" && (S.office?.staff?.members || {})[S.me.uid]?.vipView === true);
 S.vipUI = S.vipUI || {list: null, guard: null, err: null, showDel: false, week: 0, month: null};
 async function vipGuard(){
   if (S.vipUI.guard !== null) return S.vipUI.guard;
-  try { const sb = window.diwanCloud?.sb; if (!sb) return S.vipUI.guard = false; const {data, error} = await sb.rpc("vip_ok"); S.vipUI.guard = !error && data === true; }
+  try { const sb = window.diwanCloud?.sb; if (!sb) return S.vipUI.guard = false; const {data, error} = await sb.rpc(vipOwner() ? "vip_ok" : "vip_can_view"); S.vipUI.guard = !error && data === true; }
   catch { S.vipUI.guard = false; }
   return S.vipUI.guard;
 }
@@ -9969,7 +9973,7 @@ function vipNorm(v){
   return {...v, people, sessions, clients: people.map(p => p.name), ids: people.map(p => p.idNo)};
 }
 async function vipLoad(force){
-  if (!vipOwner() || !S.db) return [];
+  if (!vipSee() || !S.db) return [];
   if (S.vipUI.list && !force) return S.vipUI.list;
   if (!(await vipGuard())) { S.vipUI.list = []; return []; }   // without the protection in the database nothing is read or written
   try { const q = await S.db.collection("vip").get(); S.vipUI.list = q.docs.map(d => vipNorm({...d.data(), id: d.id})); S.vipUI.err = null; }
@@ -9979,6 +9983,7 @@ async function vipLoad(force){
 const vipGet = (vid) => (S.vipUI.list || []).find(v => v.id === vid) || null;
 // every write goes through here: the fields given, in the new shape, and the list in memory follows
 async function vipWrite(v, patch){
+  if (!vipOwner()) { toast("للاطلاع فقط؛ التعديل لمالك المكتب"); return false; }
   if (!(await vipGuard())) { toast("الحماية غير مفعّلة؛ لم يُحفظ شيء"); return false; }
   const n = vipNorm({...v, ...patch}); const doc = {people: n.people, clients: n.clients, ids: n.ids, sessions: n.sessions, title: n.title || "", note: n.note || "", deleted: !!n.deleted, deletedAt: n.deletedAt || null,
     createdAt: n.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString(), by: S.uid || null};
@@ -9987,14 +9992,19 @@ async function vipWrite(v, patch){
 }
 const vipNext = (v) => (v.sessions || []).map(s => s.date).filter(d => d && d >= todayKey()).sort()[0] || null;
 const vipDay = (d) => d ? `${fmtD(d)} — ${String(hijriNum(d)).replace(/\s*هـ?$/, "")}هـ` : "";
+// (02/12، «حط لي كل التواريخ بالميلادي والهجري») in a sheet's cell: the Gregorian date and under it the Hijri one; and under a date field, its Hijri day
+const vipDay2 = (d) => d ? `${esc(fmtD(d))}<br>${esc(String(hijriNum(d)).replace(/\s*هـ?$/, ""))}هـ` : "";
+function vipHjHint(dr){ dr.querySelectorAll('input[type="date"][name="sdate"]').forEach(inp => { const h = document.createElement("div"); h.className = "sub"; h.dataset.viphj = "1"; const put = () => { h.textContent = inp.value ? "يوافق: " + String(hijriNum(inp.value)).replace(/\s*هـ?$/, "") + "هـ" : ""; }; inp.closest("label").appendChild(h); inp.addEventListener("input", put); put(); }); }
+// (02/12، «التوكيل في القضية يأتي في الجلسة الأولى فقط لا تكرره مع كل جلسة») التوكيل مرة واحدة لكل متهم: يُؤشَّر في جلسته الأولى، ولا يظهر في غيرها
+const vipPoa = (v, pid) => (v.sessions || []).some(s => ((s.per || {})[pid] || {}).poa);
 const VIP_CHECKS = [["poa", "التوكيل في جلسة علنية"], ["visit", "مقابلة السجين"], ["print", "البصمة"], ["attend", "مشهد حضور الجلسة"]];
 const VIP_AMOUNTS = [3000, 1500];
 const vipPer = (x, pid) => (x.per || {})[pid] || {};
 
 // ---------------------------------------------------------------- the page
 function vVip(){
-  if (!vipOwner()) return vNoPerm();
-  const U = S.vipUI;
+  if (!vipSee()) return vNoPerm();
+  const U = S.vipUI; const ro = !vipOwner();
   if (U.list === null) { vipLoad().then(() => { if (S.view === "vip") render(); }); return `<section class="panel"><div class="thinking"><span class="dot"></span>يقرأ…</div></section>`; }
   const live = U.list.filter(v => !v.deleted).sort((a, b) => (vipNext(a) || "9999").localeCompare(vipNext(b) || "9999"));
   const gone = U.list.filter(v => v.deleted);
@@ -10004,16 +10014,16 @@ function vVip(){
       ${v.title ? `<div class="sub">${esc(v.title)}</div>` : ""}
       <div class="sub">${nx ? `الجلسة القادمة: ${esc(vipDay(nx))}${nxs?.time ? " الساعة " + esc(nxs.time) : ""}${nxs?.memo ? " — فيها مذكرة" : ""}` : "لا جلسة قادمة مسجلة"}</div>
       ${v.note ? `<div class="sub" style="white-space:pre-wrap">${esc(v.note)}</div>` : ""}
-      <details style="margin-top:6px"><summary class="sub">المواعيد (${v.sessions.length})</summary>${v.sessions.map(x => `<div class="row" style="align-items:center;margin-top:4px"><span style="flex:1"><b>${esc(fmtD(x.date))}</b>${x.time ? ` <span class="sub">${esc(x.time)}</span>` : ""}${x.memo ? ` <span class="role deadline">فيها مذكرة</span>` : ""}${x.note ? ` <span class="sub">— ${esc(x.note)}</span>` : ""}</span>
-        <button class="btn sm ghost" type="button" data-vipsessedit="${esc(v.id)}|${esc(x.id)}">تعديل الموعد</button><button class="btn sm ghost" type="button" data-vipsessdel="${esc(v.id)}|${esc(x.id)}">حذف الموعد</button></div>`).join("") || `<div class="sub">لا مواعيد.</div>`}</details></div>
-      <div style="display:grid;gap:6px"><button class="btn sm primary" type="button" data-vipsessnew="${esc(v.id)}">+ موعد جديد</button><button class="btn sm" type="button" data-vipedit="${esc(v.id)}">تعديل</button><button class="btn sm ghost" type="button" data-vipdel="${esc(v.id)}">حذف</button></div></div>`; };
+      <details style="margin-top:6px"><summary class="sub">المواعيد (${v.sessions.length})</summary>${v.sessions.map(x => `<div class="row" style="align-items:center;margin-top:4px"><span style="flex:1"><b>${esc(vipDay(x.date))}</b>${x.time ? ` <span class="sub">${esc(x.time)}</span>` : ""}${x.memo ? ` <span class="role deadline">فيها مذكرة</span>` : ""}${x.note ? ` <span class="sub">— ${esc(x.note)}</span>` : ""}</span>
+        ${ro ? "" : `<button class="btn sm ghost" type="button" data-vipsessedit="${esc(v.id)}|${esc(x.id)}">تعديل الموعد</button><button class="btn sm ghost" type="button" data-vipsessdel="${esc(v.id)}|${esc(x.id)}">حذف الموعد</button>`}</div>`).join("") || `<div class="sub">لا مواعيد.</div>`}</details></div>
+      ${ro ? "" : `<div style="display:grid;gap:6px"><button class="btn sm primary" type="button" data-vipsessnew="${esc(v.id)}">+ موعد جديد</button><button class="btn sm" type="button" data-vipedit="${esc(v.id)}">تعديل</button><button class="btn sm ghost" type="button" data-vipdel="${esc(v.id)}">حذف</button></div>`}</div>`; };
   return `<div class="chips" style="margin-bottom:14px"><button class="chip" type="button" data-nav="cases">كل القضايا</button>${vipChip()}</div>
-    <section class="panel"><header><h2>القضايا الكبيرة</h2><span class="sub">سرية — تراها وحدك، ولا تُنسخ إلى أي مكان آخر في الديوان. اضغط اسم المتهم لتفتح صفحته.</span></header>
-    ${U.guard === false ? `<div class="notice warn">الحماية في قاعدة البيانات لم تُفعَّل بعد، فلا يُحفظ هنا شيء حتى تُفعَّل.</div>` : ""}
+    <section class="panel"><header><h2>القضايا الكبيرة</h2><span class="sub">${ro ? "سرية — أُذن لك بالاطلاع عليها فقط، بلا تعديل، ولا تُنسخ إلى أي مكان آخر. اضغط اسم المتهم لتفتح صفحته." : "سرية — تراها وحدك ومن أذنت له بالاطلاع، ولا تُنسخ إلى أي مكان آخر في الديوان. اضغط اسم المتهم لتفتح صفحته."}</span></header>
+    ${U.guard === false ? `<div class="notice warn">${ro ? "إذن الاطلاع يحتاج تحديث قاعدة البيانات (0015) قبل أن يعمل." : "الحماية في قاعدة البيانات لم تُفعَّل بعد، فلا يُحفظ هنا شيء حتى تُفعَّل."}</div>` : ""}
     ${U.err ? `<div class="notice warn">${esc(U.err)}</div>` : ""}
-    <div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn primary" type="button" id="vipNew" ${U.guard ? "" : "disabled"}>+ قضية كبيرة</button></div>
+    ${ro ? "" : `<div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn primary" type="button" id="vipNew" ${U.guard ? "" : "disabled"}>+ قضية كبيرة</button></div>`}
     ${live.length ? `<div class="tasks">${live.map(card).join("")}</div>` : `<div class="empty">لا قضايا كبيرة مسجلة.</div>`}
-    ${gone.length ? `<details style="margin-top:10px"${U.showDel ? " open" : ""}><summary>المحذوفة (${gone.length})</summary>${gone.map(v => `<div class="ev" style="grid-template-columns:1fr auto"><span>${v.people.map(p => esc(p.name)).join("، ")}</span><button class="btn sm" type="button" data-viprestore="${esc(v.id)}">استرجاع</button></div>`).join("")}</details>` : ""}
+    ${gone.length && !ro ? `<details style="margin-top:10px"${U.showDel ? " open" : ""}><summary>المحذوفة (${gone.length})</summary>${gone.map(v => `<div class="ev" style="grid-template-columns:1fr auto"><span>${v.people.map(p => esc(p.name)).join("، ")}</span><button class="btn sm" type="button" data-viprestore="${esc(v.id)}">استرجاع</button></div>`).join("")}</details>` : ""}
     </section>
     ${live.length ? vipToolsHtml() : ""}`;
 }
@@ -10029,6 +10039,7 @@ function openVip(v){
         : `<p class="sub" style="margin:0">المواعيد لا تُعدَّل من هنا: أضف موعداً بزر «+ موعد جديد» في بطاقة القضية، وما سُجّل في المواعيد السابقة يبقى كما هو.</p>`}
       <label class="f">ملاحظات (اختياري)<textarea class="inp" name="note" style="min-height:70px">${esc(v.note || "")}</textarea></label>
       <div style="display:flex;gap:8px"><button class="btn primary" type="submit">حفظ</button></div></form>`);
+  vipHjHint(dr);
   const wireRm = () => dr.querySelectorAll("[data-viprm]").forEach(b => b.onclick = () => { const r = b.closest("[data-viprow]"); if (r.parentElement.children.length > 1) r.remove(); });
   dr.querySelector("#vipAddCl").onclick = () => { dr.querySelector("#vipCl").insertAdjacentHTML("beforeend", cl({})); wireRm(); }; wireRm();
   dr.querySelector("#vipForm").onsubmit = async (e) => { e.preventDefault(); const f = e.target; let k = 0; const used = new Set(v.people.map(p => p.id).filter(Boolean)); const fresh = () => { let id; do { id = "p" + Date.now().toString(36) + (k++); } while (used.has(id)); used.add(id); return id; };
@@ -10047,6 +10058,7 @@ function openVipSession(vid, sid){
       <label class="f">ملاحظة (اختياري)<input class="inp" name="snote" value="${esc(x?.note || "")}"></label>
       <p class="sub" style="margin:0">${x ? "ما سُجّل لهذه الجلسة (التشكات والمبالغ) يبقى معها." : "يُضاف موعداً جديداً؛ المواعيد السابقة وما سُجّل فيها لا يتغير."}</p>
       <div style="display:flex;gap:8px"><button class="btn primary" type="submit">حفظ</button></div></form>`);
+  vipHjHint(dr);
   dr.querySelector("#vipSessForm").onsubmit = async (e) => { e.preventDefault(); const f = e.target.elements; const date = f.sdate.value; if (!date) return;
     if (v.sessions.some(s => s.date === date && s.id !== x?.id)) { toast("لهذه القضية موعد مسجل في هذا التاريخ"); return; }
     const one = {id: x?.id || "s" + Date.now().toString(36), date, time: f.stime.value || "", note: f.snote.value.trim(), memo: f.smemo.checked, per: x?.per || {}};
@@ -10056,19 +10068,25 @@ function openVipSession(vid, sid){
 // one accused: every hearing with his four checks, the fee of the hearing (3000 or 1500) and whether it was received, and the next hearing
 function openVipPerson(vid, pid){
   const v = vipGet(vid); const p = v?.people.find(q => q.id === pid); if (!p) return; const ss = v.sessions; const today = todayKey();
-  const row = (x, i) => { const r = vipPer(x, pid); const nx = ss[i + 1];
+  const ro = !vipOwner();
+  const row = (x, i) => { const r = vipPer(x, pid); const nx = ss[i + 1]; const on = (k) => k === "poa" ? vipPoa(v, pid) : !!r[k];
     return `<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(vipDay(x.date))}</b>${x.time ? ` <span class="sub">${esc(x.time)}</span>` : ""}${x.date > today ? ` <span class="role">قادمة</span>` : ""}${x.memo ? ` <span class="role deadline">فيها مذكرة</span>` : ""}${x.note ? `<div class="sub">${esc(x.note)}</div>` : ""}
-      <div class="chips" style="margin-top:6px">${VIP_CHECKS.map(([k, l]) => `<button class="chip" type="button" data-vpk="${esc(x.id)}|${k}" aria-pressed="${!!r[k]}">${r[k] ? "✓ " : ""}${l}</button>`).join("")}</div>
+      <div class="chips" style="margin-top:6px">${VIP_CHECKS.filter(([k]) => k !== "poa" || i === 0).map(([k, l]) => `<button class="chip" type="button" data-vpk="${esc(x.id)}|${k}" aria-pressed="${on(k)}">${on(k) ? "✓ " : ""}${l}</button>`).join("")}</div>
       <div class="chips" style="margin-top:6px"><span class="sub" style="align-self:center">المبلغ:</span>${VIP_AMOUNTS.map(a => `<button class="chip" type="button" data-vpa="${esc(x.id)}|${a}" aria-pressed="${r.amount === a}">${a.toLocaleString("en-US")}</button>`).join("")}
         <button class="chip" type="button" data-vpk="${esc(x.id)}|paid" aria-pressed="${!!r.paid}">${r.paid ? "✓ استُلم المبلغ" : "لم يُستلم المبلغ"}</button></div>
-      <div class="sub" style="margin-top:4px">الجلسة القادمة: ${nx ? `${esc(fmtD(nx.date))} — ${nx.memo ? "فيها مذكرة" : "بلا مذكرة"}` : "لم تُحدَّد"}</div>
+      <div class="sub" style="margin-top:4px">الجلسة القادمة: ${nx ? `${esc(vipDay(nx.date))} — ${nx.memo ? "فيها مذكرة" : "بلا مذكرة"}` : "لم تُحدَّد"}</div>
       <label class="f" style="margin-top:6px">ملاحظات المتهم في هذه الجلسة<input class="inp" data-vpn="${esc(x.id)}" value="${esc(r.note || "")}" placeholder="تظهر في خانة الملاحظات في الورقة"></label></div>`; };
   const dr = openDrawer(`<header><div><span class="lbl">القضايا الكبيرة — سرية</span><h2 style="margin-top:4px">${esc(p.name)}</h2><div class="sub">${p.idNo ? `رقم الهوية: <span class="mono">${esc(p.idNo)}</span>` : "رقم الهوية غير مسجل"}${v.people.length > 1 ? ` · مع: ${esc(v.people.filter(q => q.id !== pid).map(q => q.name).join("، "))}` : ""}</div></div><button class="btn sm" data-close>إغلاق</button></header>
-    <div class="body" id="vipPersonBody" data-vid="${esc(vid)}" data-pid="${esc(pid)}"><div style="display:flex;gap:8px;margin-bottom:6px"><button class="btn sm primary" type="button" id="vpNewSess">+ موعد جديد</button></div>
+    <div class="body" id="vipPersonBody" data-vid="${esc(vid)}" data-pid="${esc(pid)}">${ro ? `<p class="sub" style="margin:0 0 6px">للاطلاع فقط.</p>` : `<div style="display:flex;gap:8px;margin-bottom:6px"><button class="btn sm primary" type="button" id="vpNewSess">+ موعد جديد</button></div>`}<p class="sub" style="margin:0 0 6px">التوكيل يُسجَّل مرة واحدة، في الجلسة الأولى.</p>
       ${ss.length ? ss.map(row).reverse().join("") : `<div class="empty">لا مواعيد بعد.</div>`}</div>`);
   const keep = () => { const y = dr.querySelector(".body")?.scrollTop || 0; openVipPerson(vid, pid); const b = document.getElementById("vipPersonBody"); if (b) b.scrollTop = y; if (S.view === "vip") render(); };
   const patch = async (sid, fn) => { const cur = vipGet(vid); const sessions = cur.sessions.map(s => s.id === sid ? {...s, per: {...(s.per || {}), [pid]: fn({...vipPer(s, pid)})}} : s); if (await vipWrite(cur, {sessions})) keep(); };
-  dr.querySelectorAll("[data-vpk]").forEach(b => b.onclick = () => { const [sid, k] = b.dataset.vpk.split("|"); patch(sid, r => ({...r, [k]: !r[k]})); });
+  if (ro) { dr.querySelectorAll("[data-vpk],[data-vpa]").forEach(b => { b.disabled = true; }); dr.querySelectorAll("[data-vpn]").forEach(inp => { inp.readOnly = true; }); return; }
+  // the power of attorney: once for the accused — kept on his first hearing, and cleared from any other where it was ticked before
+  const setPoa = async () => { const cur = vipGet(vid); const was = vipPoa(cur, pid); const first = cur.sessions[0]?.id;
+    const sessions = cur.sessions.map(s => { const had = (s.per || {})[pid]; if (!had && s.id !== first) return s; const r = {...(had || {})}; delete r.poa; if (s.id === first && !was) r.poa = true; return {...s, per: {...(s.per || {}), [pid]: r}}; });
+    if (await vipWrite(cur, {sessions})) keep(); };
+  dr.querySelectorAll("[data-vpk]").forEach(b => b.onclick = () => { const [sid, k] = b.dataset.vpk.split("|"); if (k === "poa") return setPoa(); patch(sid, r => ({...r, [k]: !r[k]})); });
   dr.querySelectorAll("[data-vpa]").forEach(b => b.onclick = () => { const [sid, a] = b.dataset.vpa.split("|"); patch(sid, r => ({...r, amount: r.amount === Number(a) ? null : Number(a)})); });
   dr.querySelectorAll("[data-vpn]").forEach(inp => inp.onchange = () => patch(inp.dataset.vpn, r => ({...r, note: inp.value.trim()})));
   dr.querySelector("#vpNewSess").onclick = () => openVipSession(vid, null);
@@ -10096,7 +10114,7 @@ function bindVip(){
 // no menu item of its own — a category chip on the cases page; and its hearings join the owner's own lists (home, calendar, agenda) —
 // never allEvents() itself, which also feeds the assistant's brief and the performance figures.
 function vipEvents(){
-  if (!vipOwner()) return [];
+  if (!vipSee()) return [];
   if (S.vipUI.list === null) { vipLoad().then(l => { if (l.length && ["home", "agenda", "calendar"].includes(S.view)) render(); }); return []; }
   const out = [];
   for (const v of S.vipUI.list) { if (v.deleted) continue;
@@ -10106,10 +10124,10 @@ function vipEvents(){
 }
 // (21/11, «خلها في بداية اليوم وبالخط الأحمر») a large case's hearing comes first in its day, whatever its hour, and in red (evRow)
 try { if (!document.getElementById("vipCss")) document.head.insertAdjacentHTML("beforeend", `<style id="vipCss">.ev.ev-vip,.ev.ev-vip .what,.ev.ev-vip .t,.ev.ev-vip .req,.ev.ev-vip .mono{color:#c62828!important;font-weight:700}.ev.ev-vip .role{background:#fdecea!important;color:#c62828!important}</style>`); } catch {}
-const withVip = (evs) => vipOwner() ? [...evs, ...vipEvents()].sort((a, b) => { const da = dkey(D(a.start)), db = dkey(D(b.start));
+const withVip = (evs) => vipSee() ? [...evs, ...vipEvents()].sort((a, b) => { const da = dkey(D(a.start)), db = dkey(D(b.start));
   return da !== db ? da.localeCompare(db) : (b.vip ? 1 : 0) - (a.vip ? 1 : 0) || a.start.localeCompare(b.start); }) : evs;
 function vipChip(){
-  if (!vipOwner()) return "";
+  if (!vipSee()) return "";
   const n = S.vipUI.list ? S.vipUI.list.filter(v => !v.deleted).length : null; if (n === null) vipLoad().then(() => { if (S.view === "cases") render(); });
   return `<button class="chip" type="button" data-nav="vip" aria-pressed="${S.view === "vip"}">القضايا الكبيرة <span class="num muted">${n ?? "…"}</span></button>`;
 }
@@ -10128,7 +10146,7 @@ function vipInNewCase(dr){
 // from this browser; nothing is saved or sent anywhere.
 const vipWeek = (off) => { const d = D(todayKey()); const sun = new Date(d.getTime() - d.getDay() * 864e5 + off * 7 * 864e5); return [dkey(sun), dkey(new Date(sun.getTime() + 6 * 864e5))]; };
 const vipRows = (from, to) => { const out = [];
-  for (const v of (S.vipUI.list || []).filter(x => !x.deleted)) v.sessions.forEach((x, i) => { if (x.date >= from && x.date <= to) for (const p of v.people) out.push({v, x, p, r: vipPer(x, p.id), nx: v.sessions[i + 1] || null}); });
+  for (const v of (S.vipUI.list || []).filter(x => !x.deleted)) v.sessions.forEach((x, i) => { if (x.date >= from && x.date <= to) for (const p of v.people) out.push({v, x, p, r: vipPer(x, p.id), nx: v.sessions[i + 1] || null, first: i === 0, poa: vipPoa(v, p.id)}); });
   return out.sort((a, b) => (a.x.date + a.x.time + a.p.name).localeCompare(b.x.date + b.x.time + b.p.name)); };
 async function vipPaperArt(){   // the letterhead page as one picture, with its margins (in mm); null when the office has no paper set
   try { const P = await pdfPaper(); if (!P?.art?.length) return null; const cv = document.createElement("canvas"); cv.width = P.w; cv.height = P.h; const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, P.w, P.h);
@@ -10140,17 +10158,19 @@ async function vipPaperArt(){   // the letterhead page as one picture, with its 
 // «follow» — every accused in every hearing of the period, with room for notes; «todo» — only what was not done in the hearings already
 // held in the period (a check not ticked, a fee not received), named in words, with room for notes.
 const vipRange = () => { const U = S.vipUI; if (!U.from || !U.to) { const [a, b] = vipWeek(0); U.from = a; U.to = b; } return U.from <= U.to ? [U.from, U.to] : [U.to, U.from]; };
-const vipTodoOf = (q) => [...VIP_CHECKS.filter(([k]) => !q.r[k]).map(([, l]) => l), ...(q.r.paid ? [] : [`المبلغ لم يُستلم${q.r.amount ? " (" + q.r.amount.toLocaleString("en-US") + ")" : ""}`])];
+const vipTodoOf = (q) => [...VIP_CHECKS.filter(([k]) => k === "poa" ? (q.first && !q.poa) : !q.r[k]).map(([, l]) => l), ...(q.r.paid ? [] : [`المبلغ لم يُستلم${q.r.amount ? " (" + q.r.amount.toLocaleString("en-US") + ")" : ""}`])];
 function vipSheetHtml(kind, from, to, art){
   const todo = kind === "todo"; let rows = vipRows(from, to); if (todo) rows = rows.filter(q => q.x.date <= todayKey() && vipTodoOf(q).length);
   const box = (on) => `<span class="bx">${on ? "✓" : ""}</span>`; const navy = "#" + (DOCF.head || "151547"); const o = OFC(); const hj = (d) => String(hijriNum(d)).replace(/\s*هـ?$/, "");
   const font = `"${String(DOCF.font || "Traditional Arabic").replace(/"/g, "")}", "Traditional Arabic", "IBM Plex Sans Arabic", Tahoma, sans-serif`;
-  const who = (q) => `<td class="nm">${esc(q.p.name)}<div class="num">${esc(q.p.idNo || "")}</div></td><td>${esc(fmtD(q.x.date))}${q.x.time ? "<br>" + esc(q.x.time) : ""}</td>`;
+  const who = (q) => `<td class="nm">${esc(q.p.name)}<div class="num">${esc(q.p.idNo || "")}</div></td><td>${vipDay2(q.x.date)}${q.x.time ? "<br>" + esc(q.x.time) : ""}</td>`;
   const body = rows.map((q, i) => todo
     ? `<tr><td>${i + 1}</td>${who(q)}<td class="td">${vipTodoOf(q).map(t => `${box(false)} ${esc(t)}`).join("<br>")}</td><td class="nt">${esc(q.r.note || "")}</td></tr>`
-    : `<tr><td>${i + 1}</td>${who(q)}${VIP_CHECKS.map(([k]) => `<td>${box(q.r[k])}</td>`).join("")}<td>${q.r.amount ? q.r.amount.toLocaleString("en-US") : "3000 ☐<br>1500 ☐"}<br>${box(q.r.paid)} استُلم</td><td>${q.nx ? `${esc(fmtD(q.nx.date))}<br>${q.nx.memo ? "فيها مذكرة" : "بلا مذكرة"}` : ""}</td><td class="nt">${esc(q.r.note || "")}</td></tr>`).join("");
+    // (02/12، «خمسة سطور تحت اسم الشخص لكتابة الملاحظات») each accused: his row, and under it five ruled lines for notes; the two stay on one page
+    : `<tbody class="pp"><tr><td>${i + 1}</td>${who(q)}${VIP_CHECKS.map(([k]) => `<td>${k === "poa" ? (q.first ? box(q.poa) : "—") : box(q.r[k])}</td>`).join("")}<td>${q.r.amount ? q.r.amount.toLocaleString("en-US") : "3000 ☐<br>1500 ☐"}<br>${box(q.r.paid)} استُلم</td><td>${q.nx ? `${vipDay2(q.nx.date)}<br>${q.nx.memo ? "فيها مذكرة" : "بلا مذكرة"}` : ""}</td></tr>
+       <tr><td class="nl" colspan="9"><div class="ln"><b>ملاحظات:</b> ${esc(q.r.note || "")}</div><div class="ln"></div><div class="ln"></div><div class="ln"></div><div class="ln"></div></td></tr></tbody>`).join("");
   const head = todo ? `<th style="width:5%">م</th><th style="width:27%">اسم المتهم ورقم هويته</th><th style="width:13%">الجلسة</th><th style="width:27%">ما لم يُنفَّذ</th><th>ملاحظات</th>`
-    : `<th>م</th><th style="width:21%">اسم المتهم ورقم هويته</th><th>الجلسة</th>${VIP_CHECKS.map(([, l]) => `<th>${l}</th>`).join("")}<th>المبلغ</th><th>الجلسة القادمة والمذكرة</th><th style="width:20%">ملاحظات</th>`;
+    : `<th>م</th><th style="width:27%">اسم المتهم ورقم هويته</th><th>الجلسة</th>${VIP_CHECKS.map(([k, l]) => `<th>${l}${k === "poa" ? "<br>(الجلسة الأولى)" : ""}</th>`).join("")}<th>المبلغ</th><th>الجلسة القادمة والمذكرة</th>`;
   const m = art || {top: 18, right: 14, bottom: 16, left: 14};
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${todo ? "ما لم يُنفَّذ" : "متابعة الجلسات"} — القضايا الكبيرة</title><style>
     @page{size:A4 portrait;margin:0} html,body{margin:0;padding:0} body{font:12.5px/1.5 ${font};color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -10160,13 +10180,14 @@ function vipSheetHtml(kind, from, to, art){
     table.t{width:100%;border-collapse:collapse;font-size:11.5px} table.t th,table.t td{border:1px solid ${navy};padding:4px 3px;text-align:center;vertical-align:middle}
     table.t th{background:${navy};color:#fff;font-weight:700;font-size:11px} table.t tr{break-inside:avoid} table.t tbody td{height:15mm} td.nm{text-align:right;font-weight:700;font-size:13px} .num{direction:ltr;text-align:right;font:11.5px monospace;font-weight:400}
     td.nt{text-align:right;vertical-align:top;font-size:11.5px} td.td{text-align:right;line-height:1.9}
+    tbody.pp{break-inside:avoid;page-break-inside:avoid} table.t tbody td.nl{height:auto;text-align:right;padding:0 6px 5px;font-size:11.5px} .ln{height:7.5mm;line-height:7.5mm;border-bottom:1px dotted ${navy};overflow:hidden;white-space:nowrap}
     .bx{display:inline-block;width:14px;height:14px;border:1.5px solid ${navy};line-height:13px;font-weight:700;vertical-align:middle} .sign{margin-top:14px;text-align:center;font-weight:700;color:${navy}}
     </style></head><body>${art ? `<div class="paper"><img src="${art.img}" alt=""></div>` : ""}
     <table class="wrap"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>
     ${art ? "" : `<div style="text-align:center;font-weight:700;color:${navy};font-size:15px;margin-bottom:6px">${esc(o.name || "")}</div>`}
     <h1>${todo ? "القضايا الكبيرة — ما لم يُنفَّذ" : "متابعة جلسات القضايا الكبيرة"}</h1><div class="sub">من ${esc(fmtD(from))} إلى ${esc(fmtD(to))} — ${esc(hj(from))}هـ إلى ${esc(hj(to))}هـ — سري</div>
     <table class="t"><thead><tr>${head}</tr></thead>
-    <tbody>${body || `<tr><td colspan="${todo ? 5 : 10}">${todo ? "لا شيء غير منفَّذ في هذه المدة." : "لا جلسات في هذه المدة."}</td></tr>`}</tbody></table>
+    ${todo ? `<tbody>${body || `<tr><td colspan="5">لا شيء غير منفَّذ في هذه المدة.</td></tr>`}</tbody>` : (body || `<tbody><tr><td colspan="9">لا جلسات في هذه المدة.</td></tr></tbody>`)}</table>
     <div class="sign">${esc((typeof reportSign === "function" ? reportSign() : "") || "")}</div>
     </td></tr></tbody></table></body></html>`;
 }
@@ -10181,14 +10202,14 @@ const vipUnpaid = () => vipRows("0000-00-00", todayKey()).filter(q => !q.r.paid)
 function vipToolsHtml(){
   const ym = vipMonthOf(); const miss = vipNoAttend(ym); 
   const un = vipUnpaid(); const sum = un.reduce((a, q) => a + (q.r.amount || 0), 0); const unset = un.filter(q => !q.r.amount).length;
-  const line = (q, k, label) => `<div class="ev" style="grid-template-columns:1fr auto"><div><b>${esc(q.p.name)}</b> <span class="sub">— جلسة ${esc(fmtD(q.x.date))}${k === "paid" ? ` — ${q.r.amount ? q.r.amount.toLocaleString("en-US") + " ريال" : "لم يُحدَّد المبلغ"}` : ""}</span></div><div style="display:flex;gap:6px"><button class="btn sm ghost" type="button" data-vipperson="${esc(q.v.id)}|${esc(q.p.id)}">صفحته</button><button class="btn sm" type="button" data-viplist="${esc(q.v.id)}|${esc(q.x.id)}|${esc(q.p.id)}|${k}">${label}</button></div></div>`;
+  const line = (q, k, label) => `<div class="ev" style="grid-template-columns:1fr auto"><div><b>${esc(q.p.name)}</b> <span class="sub">— جلسة ${esc(vipDay(q.x.date))}${k === "paid" ? ` — ${q.r.amount ? q.r.amount.toLocaleString("en-US") + " ريال" : "لم يُحدَّد المبلغ"}` : ""}</span></div><div style="display:flex;gap:6px"><button class="btn sm ghost" type="button" data-vipperson="${esc(q.v.id)}|${esc(q.p.id)}">صفحته</button>${vipOwner() ? `<button class="btn sm" type="button" data-viplist="${esc(q.v.id)}|${esc(q.x.id)}|${esc(q.p.id)}|${k}">${label}</button>` : ""}</div></div>`;
   const [rf, rt] = vipRange(); const inR = vipRows(rf, rt); const nS = new Set(inR.map(q => q.v.id + q.x.id)).size; const nT = inR.filter(q => q.x.date <= todayKey() && vipTodoOf(q).length).length;
   const mo = (k) => { const t = D(todayKey()); const a = new Date(t.getFullYear(), t.getMonth() + k, 1), b = new Date(t.getFullYear(), t.getMonth() + k + 1, 0); return [dkey(a), dkey(b)]; };
   const quick = [["هذا الأسبوع", vipWeek(0)], ["الأسبوع القادم", vipWeek(1)], ["الأسبوع الماضي", vipWeek(-1)], ["هذا الشهر", mo(0)], ["الشهر الماضي", mo(-1)]];
   return `<section class="panel" id="vipSheets"><header><h2>أوراق المتابعة</h2><span class="sub">على ورق المكتب، لأي مدة تختارها — تُطبع من متصفحك ولا تُحفظ</span></header>
       <div class="chips" style="margin-bottom:8px">${quick.map(([l, [a, b]]) => `<button class="chip" type="button" data-viprange="${a}|${b}" aria-pressed="${rf === a && rt === b}">${l}</button>`).join("")}</div>
       <div class="row" style="align-items:end;max-width:460px"><label class="f">من<input class="inp" type="date" id="vipFrom" value="${esc(rf)}"></label><label class="f">إلى<input class="inp" type="date" id="vipTo" value="${esc(rt)}"></label></div>
-      <p class="sub" style="margin:8px 0">في هذه المدة: ${nS} جلسة، و${nT} سطراً فيه ما لم يُنفَّذ.</p>
+      <p class="sub" style="margin:8px 0">من ${esc(vipDay(rf))} إلى ${esc(vipDay(rt))}.<br>في هذه المدة: ${nS} جلسة، و${nT} سطراً فيه ما لم يُنفَّذ.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" id="vipPrint">${icon("report")}اطبع ورقة المتابعة</button><button class="btn" type="button" id="vipPrintTodo">${icon("report")}اطبع ورقة ما لم يُنفَّذ</button></div></section>
     <section class="panel" id="vipMiss"><header><h2>جلسات بلا مشهد حضور${miss.length ? ` (${miss.length})` : ""}</h2><span class="sub">ما انعقد في الشهر ولم يُؤشَّر للمتهم «مشهد حضور الجلسة»</span></header>
       <label class="f" style="max-width:220px">الشهر<input class="inp" type="month" id="vipMonth" value="${esc(ym)}"></label>
@@ -10204,7 +10225,7 @@ function bindVipSheets(){
 }
 // the owner's home page, in the last five days of the month: hearings of the month with no attendance certificate, and fees not received
 function vipMonthNote(){
-  if (!vipOwner() || S.vipUI.list === null) return ""; const t = D(todayKey()); const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate(); if (t.getDate() < last - 4) return "";
+  if (!vipSee() || S.vipUI.list === null) return ""; const t = D(todayKey()); const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate(); if (t.getDate() < last - 4) return "";
   const n = vipNoAttend(todayKey().slice(0, 7)).length, u = vipUnpaid().length; if (!n && !u) return "";
   return `<div class="notice warn" style="margin-bottom:10px">نهاية الشهر في القضايا الكبيرة: ${[n ? `${n} بلا مشهد حضور` : "", u ? `${u} مبلغاً غير مستلم` : ""].filter(Boolean).join("، و")}. <button class="btn sm" type="button" data-nav="vip">افتحها</button></div>`;
 }
