@@ -195,7 +195,7 @@
           else if (ev.type === "message_start" && ev.message?.usage) { const u = ev.message.usage; use.in += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0); use.cached += u.cache_read_input_tokens || 0; }
           else if (ev.type === "message_delta") { if (ev.usage?.output_tokens) use.out += ev.usage.output_tokens; if (ev.delta?.stop_reason) stop = ev.delta.stop_reason; }
           else if (ev.type === "message_stop") ended = true;
-          else if (ev.type === "error") throw {code: "unavailable", message: ev.error?.message || "stream error", text}; } } }
+          else if (ev.type === "error") throw {code: ev.error?.code || "unavailable", message: ev.error?.message || "stream error", text}; } } }
     catch (e) { if (e && e.name === "AbortError") throw {code: "cancelled", message: "cancelled", text}; throw e; }
     if (stop === "refusal") throw {code: "refused", message: "اعتذر النموذج عن هذا الطلب", text};
     if (!stop && !ended) throw {code: "unavailable", message: "انقطع رد المساعد قبل اكتماله؛ أعد المحاولة", text};
@@ -368,6 +368,6 @@
     if (name === "sample") return (WHO?.staff && await sampleReady()) ? sample : null;
     if (name === "mcp") return WHO?.staff ? (window.diwanCloudFiles?.mcp || null) : null;   // the office's files (cloud-files.js)
     return null; } };
-  window.diwanCloud = {sb, db, cache, whoami: () => WHO, readPage, admin};
+  window.diwanCloud = {sb, db, cache, whoami: () => WHO, readPage, admin, aiReset: () => { sampleOn = null; }};
   whenReady().catch((e) => { console.error(e); });
 })();

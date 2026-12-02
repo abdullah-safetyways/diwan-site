@@ -2196,7 +2196,7 @@ function vFinanceBills(){
     <label class="search">${icon("search")}<input id="billQ" type="search" value="${esc(S.billQ||"")}" placeholder="العميل، رقم القضية، رقم الفاتورة" aria-label="بحث في الفوترة"></label></div>
   <section class="panel">${billRows(list.slice(0,300), true)}</section>`;
 }
-function homeBillingPanel(){ return arHomeNote() + vipMonthNote() + homeDuePanel(); }
+function homeBillingPanel(){ return aiKeyHomeNote() + arHomeNote() + vipMonthNote() + homeDuePanel(); }
 function homeBillingPanel0(){
   const all = billingItems(); const isDue = (b) => b.state==="due"||b.state==="invoiced";
   const dueNow = all.filter(b=>isDue(b) && b.src!=="legacy").sort((a,b)=>(a.due||"").localeCompare(b.due||""));
@@ -2889,7 +2889,7 @@ function vStaff(){
   const reqs = (S.joinReqs||[]).filter(r => !(S.office?.staff?.members||{})[r.uid] || (S.office.staff.members[r.uid].active===false));
   const assigned = (uid) => [...S.cases.values()].filter(c => isCase(c) && !c.deleted && (c.assignees||[]).includes(uid)).length;
   const UI = S.staffUI = S.staffUI || {};
-  return header("الموظفون والصلاحيات", "من يدخل الديوان، وأي القضايا يرى، وماذا يستطيع أن يفعل", S.me?.owner ? `<button class="btn primary" id="staffAcc" type="button">حسابات الدخول</button>` : "") + arPanel() + `
+  return header("الموظفون والصلاحيات", "من يدخل الديوان، وأي القضايا يرى، وماذا يستطيع أن يفعل", S.me?.owner ? `<button class="btn primary" id="staffAcc" type="button">حسابات الدخول</button>` : "") + aiKeyPanel() + arPanel() + `
   <div class="cols">
     <section class="panel"><header><h2>فريق المكتب</h2><span class="sub">${arN(members.filter(m=>m.active!==false).length+1,"عضو واحد","عضوان","أعضاء","عضواً")}</span></header>
       <div class="staff-row"><span class="av" style="background:var(--accent);color:var(--accent-ink)">${esc((S.me?.name||"م").slice(0,1))}</span><div style="min-width:0"><b>${esc(S.me?.name||"أنت")}</b> <span class="pill ok">مالك المكتب</span><div class="sub">كل الصلاحيات · ${SCOPES.all}</div></div></div>
@@ -10269,6 +10269,50 @@ function arHomeNote(){
   const n = S.arUI.list.length; return n ? `<div class="notice" style="margin-bottom:10px">${n === 1 ? "طلب متابعة واحد" : n + " طلبات متابعة"} من موقع المكتب بانتظار قرارك. <button class="btn sm" type="button" data-nav="staff">افتح الطلبات</button></div>` : "";
 }
 
+// ---------- مفتاح المساعد (02/12، عبدالله: «يطلعلي ان المفتاح منتهي واستبدله من الديوان بشكل مباشر»): للمالك وحده، في «الموظفون والصلاحيات».
+// الخادم يسأل Anthropic هل تقبل المفتاح، ويعرض الحال هنا؛ والمالك يلصق مفتاحاً جديداً فيُتحقق منه ثم يُحفظ في الخادم (0014).
+// المفتاح لا يُحفظ في المتصفح ولا يرجع إليه: يظهر منه آخر أربعة أحرف فقط.
+S.aiKey = S.aiKey || {st: null, busy: false, msg: null, bad: false};
+const aiKeyOwner = () => !!S.me?.owner;
+async function aiKeyLoad(force){
+  const K = S.aiKey; if (!aiKeyOwner() || !window.diwanCloud?.admin) return null; if (K.st && !force) return K.st;
+  try { K.st = await window.diwanCloud.admin({action: "ai_key_status"}); K.bad = K.st.state === "rejected"; }
+  catch (e) { K.st = {state: "old"}; }   // an older server that does not know this yet
+  return K.st;
+}
+function aiKeyPanel(){
+  if (!aiKeyOwner()) return ""; const K = S.aiKey;
+  if (K.st === null) { aiKeyLoad().then(() => { if (S.view === "staff") render(); }); }
+  const st = K.st || {}; const tail = st.tail ? ` <span class="mono" dir="ltr">…${esc(st.tail)}</span>` : "";
+  const line = !K.st ? `<div class="thinking"><span class="dot"></span>يفحص المفتاح…</div>`
+    : st.state === "ok" ? `<div class="notice">المفتاح الحالي يعمل${tail}.</div>`
+    : st.state === "rejected" ? `<div class="notice warn"><b>المفتاح الحالي مرفوض${tail}</b> — منتهٍ أو محذوف من حسابك في Anthropic، ولذلك توقف المساعد. الصق مفتاحاً جديداً هنا.</div>`
+    : st.state === "none" ? `<div class="notice warn">لا مفتاح محفوظ، فالمساعد متوقف. الصق مفتاحاً هنا.</div>`
+    : st.state === "old" ? `<div class="notice warn">هذه الخدمة تحتاج تحديث الخادم قبل أن تعمل.</div>`
+    : `<div class="notice warn">تعذّر فحص المفتاح الآن${tail}. أعد المحاولة بعد قليل.</div>`;
+  return `<section class="panel" id="aiKeyPanel"><header><h2>مفتاح المساعد</h2><span class="sub">المفتاح الذي يعمل به المساعد وقراءة المستندات والتقارير</span></header>
+    ${line}${st.setup ? `<div class="notice warn">الاستبدال من هنا يحتاج تحديث قاعدة البيانات (0014).</div>` : ""}${K.msg ? `<div class="notice${K.msg.ok ? "" : " warn"}">${esc(K.msg.text)}</div>` : ""}
+    <div class="row" style="align-items:end;margin-top:8px"><label class="f" style="flex:1">مفتاح جديد (من حسابك في Anthropic: «Get API key»)<input class="inp" id="aiKeyNew" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
+      <button class="btn primary" type="button" id="aiKeySave"${K.busy ? " disabled" : ""}>${K.busy ? "يتحقق…" : "استبدال المفتاح"}</button><button class="btn ghost" type="button" id="aiKeyCheck">فحص</button></div>
+    <p class="sub" style="margin:6px 0 0">يُتحقق من المفتاح قبل حفظه، ولا يُحفظ في هذا الجهاز ولا يُعرض بعد الحفظ.</p></section>`;
+}
+function bindAiKey(){
+  if (S.view !== "staff" || !aiKeyOwner()) return; const K = S.aiKey;
+  const ck = $("aiKeyCheck"); if (ck) ck.onclick = async () => { K.st = null; K.msg = null; render(); };
+  const sv = $("aiKeySave"); if (sv) sv.onclick = async () => {
+    const key = ($("aiKeyNew")?.value || "").trim(); if (!key) { toast("الصق المفتاح الجديد أولاً"); return; }
+    K.busy = true; K.msg = null; render();
+    try { await window.diwanCloud.admin({action: "ai_key_set", key}); K.msg = {ok: true, text: "حُفظ المفتاح الجديد. يعمل المساعد به خلال نصف دقيقة."}; K.bad = false; K.st = null; window.diwanCloud.aiReset && window.diwanCloud.aiReset(); }
+    catch (e) { K.msg = {ok: false, text: String(e?.message || "تعذّر الحفظ. أعد المحاولة.")}; }
+    K.busy = false; render();
+  };
+}
+function aiKeyHomeNote(){
+  if (!aiKeyOwner()) return ""; const K = S.aiKey;
+  if (K.st === null) { aiKeyLoad().then(st => { if (st && (st.state === "rejected" || st.state === "none") && S.view === "home") render(); }); return ""; }
+  return (K.bad || K.st.state === "rejected" || K.st.state === "none") ? `<div class="notice warn" style="margin-bottom:10px"><b>المساعد متوقف:</b> ${K.st.state === "none" ? "لا مفتاح محفوظ" : "المفتاح مرفوض (منتهٍ أو محذوف)"}. <button class="btn sm" type="button" data-nav="staff">استبدل المفتاح</button></div>` : "";
+}
+
 // ---------- events
 // the home page's third column exists on wide screens only: its panels move there, and back when the window narrows
 const WIDE = window.matchMedia ? window.matchMedia("(min-width:1500px)") : null;
@@ -10276,7 +10320,7 @@ if (WIDE) { try { WIDE.addEventListener("change", () => { if (S.view==="home") r
 function homeRail(){ const r = $("homeRail"); if (!r || !WIDE?.matches) return; [...document.querySelectorAll("[data-rail]")].sort((a,b)=>a.dataset.rail-b.dataset.rail).forEach(p => r.append(p)); }
 function afterRender(){
   homeRail();
-  uiTrim(); foldPanels(); bindAccessReq(); bindVip(); bindLibrary(); bindLearn(); bindStaff(); bindBackup(); if (S.view==="sync") { bindNajizSync(); bindMoenSync(); } bindMemos(); bindKpi(); bindContracts2(); bindPortal(); bindConflict(); bindChecklists(); bindTrust(); bindTime(); bindComms(); bindTasks(); bindWork(); bindAssist(); bindNzPolicy(); bindOdLink(); bindStale(); bindRequests(); bindExtract(); bindLedger(); bindNzReqs(); bindFiling(); bindTracks(); bindCrm(); bindTrackSections(); nzEnforce();
+  uiTrim(); foldPanels(); bindAccessReq(); bindAiKey(); bindVip(); bindLibrary(); bindLearn(); bindStaff(); bindBackup(); if (S.view==="sync") { bindNajizSync(); bindMoenSync(); } bindMemos(); bindKpi(); bindContracts2(); bindPortal(); bindConflict(); bindChecklists(); bindTrust(); bindTime(); bindComms(); bindTasks(); bindWork(); bindAssist(); bindNzPolicy(); bindOdLink(); bindStale(); bindRequests(); bindExtract(); bindLedger(); bindNzReqs(); bindFiling(); bindTracks(); bindCrm(); bindTrackSections(); nzEnforce();
   document.querySelectorAll("[data-ftab]").forEach(b=>b.onclick=()=>{ S.finTab=b.dataset.ftab; render(); });
   document.querySelectorAll("[data-onb]").forEach(b=>b.onclick=()=>{ const [v,t] = b.dataset.onb.split(":"); if (t) S.learnTab = t; go(v); });
   const ox = $("onbHide"); if (ox) ox.onclick = () => { try { localStorage.setItem("dq.onb", "1"); } catch {} S.onbHidden = true; render(); };
@@ -10470,6 +10514,10 @@ function caseContext(c, docs, maxBytes=150000){
 function aiErr(e){
   const m = {not_granted:"المساعد لأعضاء المكتب الذين يملكون صلاحية «استخدام المساعد»؛ يمنحها مالك المكتب من صفحة «الموظفون والصلاحيات».", rate_limited:"وصلت لحد الاستخدام مؤقتاً. حاول بعد قليل.", prompt_too_large:"محتوى القضية أطول من اللازم. قلّل الملفات المختارة.", invalid_json:"جاء الرد بصيغة غير مكتملة. أعد المحاولة.", session_expired:"انتهت الجلسة. سجّل الدخول مجدداً.", refused:"اعتذر المساعد عن هذا الطلب. أعد صياغته."};
   // (01/12) the server's own reason is shown under the general line: without it nobody could tell an empty balance from a stopped key
+  // (02/12) a rejected key or an empty balance is said plainly, and the owner is sent to where the key is replaced
+  if (e?.code === "key_invalid" || e?.code === "no_credit") { const own = !!S.me?.owner; if (S.aiKey && e.code === "key_invalid") S.aiKey.bad = true;
+    return e.code === "key_invalid" ? (own ? "مفتاح المساعد مرفوض (منتهٍ أو محذوف). استبدله من «الموظفون والصلاحيات» ← «مفتاح المساعد»." : "مفتاح المساعد لم يعد صالحاً. أبلغ مالك المكتب ليستبدله.")
+      : (own ? "نفد رصيد حساب المساعد لدى Anthropic. أضف رصيداً من حسابك هناك ثم أعد المحاولة." : "نفد رصيد حساب المساعد. أبلغ مالك المكتب."); }
   const why = [e?.code, e?.message].filter(x => x && typeof x === "string").join(" — ").replace(/sk-[A-Za-z0-9_-]+/g, "…").slice(0, 220);
   return m[e?.code] || ("تعذّر الاتصال بالمساعد. أعد المحاولة." + (why ? " (السبب: " + why + ")" : ""));
 }
