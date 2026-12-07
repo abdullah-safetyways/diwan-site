@@ -232,6 +232,8 @@
     catch { return false; } }
 
   // ---------------------------------------------------------------- the owner's accounts panel («admin» function on the server)
+  // (07/12) any of the office's functions by name (odsync: the OneDrive sync), with the signed-in session
+  async function callFn(name, body){ const r = await realFetch(FN(name), {method: "POST", headers: authHeaders(), body: JSON.stringify(body)}); let b = {}; try { b = await r.json(); } catch {} if (!r.ok) { const e = new Error(b.message || ("HTTP " + r.status)); e.status = r.status; throw e; } return b; }
   async function admin(body){ const r = await realFetch(FN("admin"), {method: "POST", headers: authHeaders(), body: JSON.stringify(body)}); let b = {}; try { b = await r.json(); } catch {} if (!r.ok) throw new Error(b.message || ("HTTP " + r.status)); return b; }
 
   // ---------------------------------------------------------------- sign-in: email + password, then the authenticator code
@@ -368,6 +370,6 @@
     if (name === "sample") return (WHO?.staff && await sampleReady()) ? sample : null;
     if (name === "mcp") return WHO?.staff ? (window.diwanCloudFiles?.mcp || null) : null;   // the office's files (cloud-files.js)
     return null; } };
-  window.diwanCloud = {sb, db, cache, whoami: () => WHO, readPage, admin, aiReset: () => { sampleOn = null; }};
+  window.diwanCloud = {sb, db, cache, whoami: () => WHO, readPage, admin, fn: callFn, aiReset: () => { sampleOn = null; }};
   whenReady().catch((e) => { console.error(e); });
 })();

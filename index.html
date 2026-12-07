@@ -4102,7 +4102,7 @@ function backupPanel(){
     <p class="sub" style="margin:8px 0 0">«فحص نسخة» يقارن ملف النسخة بما في الديوان الآن دون أن يغيّر شيئاً، ثم تسترجع منه ما تختار. <b>ملفات المكتب</b> (مستندات القضايا في «ملفات المكتب») لا تدخل في هذا الملف لحجمها؛ في النسخة قائمة بها فقط. وقاعدة البيانات نفسها تُنسخ تلقائياً كل يوم لدى المزوّد وتُحفظ أسبوعاً.</p>${backupCheckHtml()}</section>`;
 }
 function bindBackup(){
-  bindBackupCheck(); bindOfficeTools(); bindOdBackup(); const b = $("bkGo"); if (!b) return;
+  bindBackupCheck(); bindOfficeTools(); bindOdBackup(); bindOdAuto(); const b = $("bkGo"); if (!b) return;
   // the panel re-renders when office/backup is written, so the status line is looked up fresh each time (v34)
   const say = (m) => { S.bkState = m; const st = $("bkState"); if (st) st.textContent = m; };
   b.onclick = async () => { b.disabled = true;
@@ -9840,15 +9840,16 @@ function bindOfficeTools(){
 // الإعدادات (معرّف التطبيق والمستأجر، وليسا سراً) وآخر نسخة في office/onedrive؛ المجلدات المستثناة في vip/backupExclude لأن أسماءها سرية.
 const OD_DAYS = 7;
 function odBackupPanel(){
-  if (!S.me?.owner || !window.diwanOneDrive || !window.diwanCloudFiles?.manifest) return ""; const O = S.office?.onedrive || {}; const U = S.odUI || (S.odUI = {});
+  if (!S.me?.owner || !window.diwanOneDrive || !window.diwanCloudFiles?.manifest) return ""; const O = S.office?.onedrive || {}; const U = S.odUI || (S.odUI = {}); const A = U.auto;
   const last = O.last; const age = last?.at ? Math.floor((Date.now() - new Date(last.at)) / 864e5) : null;
-  return `<section class="panel" id="odPanel"><header><h2>نسخ ملفات المكتب إلى ون درايف</h2><span class="sub">ينسخ الجديد والمتغيّر فقط إلى مجلد «${esc(O.folder || "نسخة الديوان")}»</span></header>
-    ${last ? `<p class="sub" style="margin:0 0 8px">آخر نسخة: ${esc(fmtD(last.at.slice(0, 10)))} — ${fmtMoney.format(last.files || 0)} ملف (${fmtSize(last.bytes || 0)})${last.failed ? `، وتعذّر ${fmtMoney.format(last.failed)}` : ""}${last.left ? `، وبقي ${fmtMoney.format(last.left)} لم يُنسخ` : ""}، ومستثنى ${fmtMoney.format(last.skipped || 0)}.${age > OD_DAYS ? ` <b>مضى ${fmtMoney.format(age)} يوماً.</b>` : ""}</p>` : `<p class="sub" style="margin:0 0 8px">لم تُنسخ الملفات إلى ون درايف بعد. أول نسخة تنسخ الكل (قرابة 6 غيغابايت) وتستغرق وقتاً؛ إن انقطعت تُكمل من حيث توقفت.</p>`}
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px"><label>معرّف التطبيق (Application (client) ID)<input id="odClient" dir="ltr" value="${esc(O.clientId || "")}"></label><label>معرّف المستأجر (Directory (tenant) ID)<input id="odTenant" dir="ltr" value="${esc(O.tenant || "")}"></label></div>
+  return `<section class="panel" id="odPanel"><header><h2>ملفات المكتب وون درايف</h2><span class="sub">${A?.linked ? "مزامنة تلقائية في الاتجاهين" : "ينسخ الجديد والمتغيّر فقط"} مع مجلد «${esc(A?.folder || O.folder || "نسخة الديوان")}»</span></header>
+    ${A?.linked ? "" : last ? `<p class="sub" style="margin:0 0 8px">آخر نسخة: ${esc(fmtD(last.at.slice(0, 10)))} — ${fmtMoney.format(last.files || 0)} ملف (${fmtSize(last.bytes || 0)})${last.failed ? `، وتعذّر ${fmtMoney.format(last.failed)}` : ""}${last.left ? `، وبقي ${fmtMoney.format(last.left)} لم يُنسخ` : ""}، ومستثنى ${fmtMoney.format(last.skipped || 0)}.${age > OD_DAYS ? ` <b>مضى ${fmtMoney.format(age)} يوماً.</b>` : ""}</p>` : `<p class="sub" style="margin:0 0 8px">لم تُنسخ الملفات إلى ون درايف بعد. أول نسخة تنسخ الكل (قرابة 6 غيغابايت) وتستغرق وقتاً؛ إن انقطعت تُكمل من حيث توقفت.</p>`}
+    ${odAutoHtml()}
+    ${A?.linked ? "" : `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px"><label>معرّف التطبيق (Application (client) ID)<input id="odClient" dir="ltr" value="${esc(O.clientId || "")}"></label><label>معرّف المستأجر (Directory (tenant) ID)<input id="odTenant" dir="ltr" value="${esc(O.tenant || "")}"></label></div>`}
     <details style="margin-top:8px" id="odExBox"><summary>المجلدات التي لا تُنسخ (القضايا الكبيرة)</summary>
       <p class="sub">مجلد في كل سطر، بمساره كما في الديوان (مثل: Law Firm/قضايا العملاء/…). لا يراها غيرك، وكل ملف تحتها لا يُقرأ ولا يُرسل.</p>
       ${U.exErr ? `<div class="notice err">${esc(U.exErr)}</div>` : ""}<textarea id="odEx" rows="4" dir="rtl" style="width:100%">${esc((U.ex || []).join("\n"))}</textarea></details>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn" id="odSave">حفظ الإعدادات</button><button class="btn primary" id="odGo" ${U.running || !O.clientId ? "disabled" : ""}>نسخ الجديد إلى ون درايف</button>${U.running ? `<button class="btn ghost" id="odStop">إيقاف</button>` : ""}<span class="sub" id="odState">${esc(U.state || "")}</span></div></section>`;
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn" id="odSave">حفظ الإعدادات</button>${A?.linked ? "" : `<button class="btn primary" id="odGo" ${U.running || !O.clientId ? "disabled" : ""}>نسخ الجديد إلى ون درايف</button>${U.running ? `<button class="btn ghost" id="odStop">إيقاف</button>` : ""}`}<span class="sub" id="odState">${esc(U.state || "")}</span></div></section>`;
 }
 async function odReadExclude(){ const sb = window.diwanCloud?.sb; const {data, error} = await sb.rpc("vip_ok"); if (error || data !== true) throw new Error("vip_ok");
   const d = await S.db.doc("vip/backupExclude").get(); const x = d.exists ? d.data() : {folders: []}; if (!Array.isArray(x.folders)) throw new Error("bad"); return x.folders; }
@@ -9869,6 +9870,33 @@ function bindOdBackup(){
       say(`انتهت: نُسخ ${fmtMoney.format(out.files)} ملف${out.failed ? `، وتعذّر ${fmtMoney.format(out.failed)} (أعد الضغط لإكمالها)` : ""}${out.left ? `، وبقي ${fmtMoney.format(out.left)}` : ""}.`); }
     catch (e) { say(e?.message || "تعذّر النسخ."); }
     U.running = false; render(); };
+}
+
+// ---------- (07/12) المزامنة التلقائية في الاتجاهين (الدالة odsync، تحديث 0016): الحالة من od_status() أعداداً فقط
+const OD_AR = {up: "رُفع", down: "نزل", restored: "أُعيد إلى ون درايف", archived: "نُقل إلى «المحذوفة»", conflicts: "نسخة بجانب الأصل", failed: "تعذّر", tooBig: "أكبر من 100 م.ب", left: "بقي للتشغيل التالي"};
+function odAutoHtml(){
+  const U = S.odUI || {}; const A = U.auto; if (U.autoErr) return `<div class="notice err" style="margin:0 0 8px">${esc(U.autoErr)}</div>`; if (!A) return "";
+  if (!A.linked) return `<div class="notice" style="margin:0 0 8px">المزامنة التلقائية غير مربوطة. بعد ربطها: ما تضيفه أو تعدّله في ون درايف ينزل إلى الديوان، وما في الديوان يُرفع إليه، كل 15 دقيقة. الحذف لا يمسح شيئاً في أي جهة.
+    <div style="margin-top:6px"><button class="btn primary" id="odLink" ${U.busy ? "disabled" : ""}>ربط المزامنة التلقائية بون درايف</button> <span class="sub" id="odAutoState">${esc(U.autoState || "")}</span></div></div>`;
+  const L = A.last || {}; const parts = Object.keys(OD_AR).filter(k => L[k]).map(k => `${OD_AR[k]} ${fmtMoney.format(L[k])}`);
+  return `<div class="notice" style="margin:0 0 8px">المزامنة التلقائية تعمل${A.account ? ` مع حساب ${esc(A.account)}` : ""}، كل 15 دقيقة.
+    ${A.last_run_at ? `آخر تشغيل: ${esc(fmtD(A.last_run_at.slice(0, 10)))} ${esc(new Date(A.last_run_at).toLocaleTimeString("ar-SA", {hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh"}))} — ${parts.length ? esc(parts.join("، ")) : "لا تغيير"}${L.excluded ? `، ومستثنى ${fmtMoney.format(L.excluded)}` : ""}.` : "لم تعمل بعد."}
+    ${L.reading ? `<div class="sub" style="margin-top:4px">يقرأ محتوى ون درايف أول مرة؛ يبدأ النقل بعد اكتمال القراءة.</div>` : ""}
+    ${L.error ? `<div class="notice err" style="margin-top:6px">توقف آخر تشغيل: ${esc(L.error === "exclude_unreadable" ? "تعذّرت قراءة قائمة المجلدات المستثناة" : L.error === "ms_auth" ? "انتهى إذن ون درايف؛ أعد الربط" : L.error)}</div>` : ""}
+    <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn" id="odRunNow" ${U.busy ? "disabled" : ""}>مزامنة الآن</button><button class="btn ghost" id="odUnlink" ${U.busy ? "disabled" : ""}>إيقاف المزامنة</button><span class="sub" id="odAutoState">${esc(U.autoState || "")}</span></div></div>`;
+}
+async function odAutoLoad(){ const U = S.odUI || (S.odUI = {}); try { const {data, error} = await window.diwanCloud.sb.rpc("od_status"); if (error) throw error; U.auto = data || {linked: false}; U.autoErr = null; } catch { U.auto = null; } }
+function bindOdAuto(){
+  const U = S.odUI || (S.odUI = {}); if (!S.me?.owner || !window.diwanCloud?.fn) return;
+  if (!U.autoLoaded) { U.autoLoaded = true; odAutoLoad().then(() => render()); return; }
+  const say = (m) => { U.autoState = m; const st = $("odAutoState"); if (st) st.textContent = m; };
+  const act = async (fnBody, msg) => { U.busy = true; render(); try { say(msg); const r = await fnBody(); await odAutoLoad(); say(r || ""); } catch (e) { say(e?.message || "تعذّر."); } U.busy = false; render(); };
+  const ln = $("odLink"); if (ln) ln.onclick = () => act(async () => {
+    const cfg = await window.diwanCloud.fn("odsync", {action: "config"});
+    const {code, verifier} = await window.diwanOneDrive.authorizeCode({clientId: cfg.client_id, tenant: cfg.tenant, redirectUri: cfg.redirect_uri, scope: cfg.scope});
+    const r = await window.diwanCloud.fn("odsync", {action: "link", code, verifier}); return `رُبطت${r.account ? " مع " + r.account : ""}. أول مزامنة خلال 15 دقيقة.`; }, "ادخل بحساب ون درايف المكتب في النافذة المنبثقة…");
+  const rn = $("odRunNow"); if (rn) rn.onclick = () => act(async () => { const r = await window.diwanCloud.fn("odsync", {action: "run_now"}); return r.skipped === "running" ? "مزامنة أخرى تعمل الآن." : r.error ? "توقفت؛ التفاصيل أعلاه." : "انتهت."; }, "يزامن… قد يستغرق دقيقتين.");
+  const ul = $("odUnlink"); if (ul) ul.onclick = () => { if (!confirm("إيقاف المزامنة التلقائية؟ لا يُحذف شيء من الديوان ولا من ون درايف.")) return; act(async () => { await window.diwanCloud.fn("odsync", {action: "unlink"}); return "أُوقفت."; }, "يوقف…"); };
 }
 
 // ---------- التحقق من المواد النظامية من مصادرها الرسمية (13/11): زر في «الصياغة» يستخرج من المسودة الإحالات إلى المواد وحدها

@@ -93,11 +93,24 @@
 
   // ---------------------------------------------------------------- الدخول إلى Microsoft (رمز تفويض + PKCE بنافذة منبثقة)
   const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  // (07/12) رمز التفويض وحده (للمزامنة التلقائية: الخادم يستبدله بسرّ التطبيق، فلا يمر الإذن الدائم بالمتصفح)
+  async function authorizeCode({clientId, tenant, redirectUri, scope}){
+    const verifier = b64u(crypto.getRandomValues(new Uint8Array(32)));
+    const code = await popupCode({clientId, tenant, redirectUri, scope, verifier}); return {code, verifier};
+  }
   async function signIn({clientId, tenant, redirectUri}){
-    const verifier = b64u(crypto.getRandomValues(new Uint8Array(32))), state = b64u(crypto.getRandomValues(new Uint8Array(16)));
-    const challenge = b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    const verifier = b64u(crypto.getRandomValues(new Uint8Array(32)));
     const base = `https://login.microsoftonline.com/${encodeURIComponent(tenant || "organizations")}/oauth2/v2.0`;
     const scope = "Files.ReadWrite offline_access";
+    const code = await popupCode({clientId, tenant, redirectUri, scope, verifier});
+    const res = await fetch(`${base}/token`, {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"}, body: new URLSearchParams({client_id: clientId, grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: verifier, scope})});
+    const j = await res.json(); if (!j.access_token) throw new Error("تعذّر الحصول على إذن ون درايف.");
+    return tokenSet(j, base, clientId, scope);
+  }
+  async function popupCode({clientId, tenant, redirectUri, scope, verifier}){
+    const state = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    const challenge = b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    const base = `https://login.microsoftonline.com/${encodeURIComponent(tenant || "organizations")}/oauth2/v2.0`;
     const url = `${base}/authorize?` + new URLSearchParams({client_id: clientId, response_type: "code", redirect_uri: redirectUri, scope, state, code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account"});
     const w = root.open(url, "diwan-ms-login", "width=520,height=680"); if (!w) throw new Error("المتصفح منع النافذة المنبثقة.");
     const code = await new Promise((ok, no) => {
@@ -106,9 +119,7 @@
         if (e.data.state !== state) return no(new Error("رد دخول غير مطابق.")); if (e.data.error) return no(new Error("رفض الدخول: " + e.data.error)); ok(e.data.code); }
       root.addEventListener("message", on);
     });
-    const res = await fetch(`${base}/token`, {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"}, body: new URLSearchParams({client_id: clientId, grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: verifier, scope})});
-    const j = await res.json(); if (!j.access_token) throw new Error("تعذّر الحصول على إذن ون درايف.");
-    return tokenSet(j, base, clientId, scope);
+    return code;
   }
   // رمز الوصول يعيش نحو ساعة، والنسخة الأولى (6 غ.ب) أطول: يُجدَّد برمز التجديد، وكلاهما في الذاكرة فقط ولا يُحفظان في أي مكان
   function tokenSet(j, base, clientId, scope){
@@ -121,6 +132,6 @@
       tok = k.access_token; until = Date.now() + (k.expires_in || 3600) * 1000; refresh = k.refresh_token || refresh; return tok; }};
   }
 
-  const api = {plan, run, graphClient, signIn, odPath, keyOf, MANIFEST};
+  const api = {plan, run, graphClient, signIn, authorizeCode, odPath, keyOf, MANIFEST};
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.diwanOneDrive = api;
 })(typeof window !== "undefined" ? window : globalThis);
