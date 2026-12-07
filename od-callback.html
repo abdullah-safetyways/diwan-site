@@ -1,0 +1,10 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ديوان القضايا — الدخول إلى ون درايف</title></head>
+<body style="font-family:Tahoma,sans-serif;text-align:center;padding:40px">يُكمل الدخول…
+<script>
+// صفحة رجوع الدخول إلى Microsoft: تسلّم رمز التفويض إلى نافذة الديوان التي فتحتها (من الأصل نفسه فقط) ثم تُغلق.
+(function(){ var q = new URLSearchParams(location.search);
+  var same = false; try { same = !!window.opener && window.opener.location.origin === location.origin; } catch (e) {}
+  if (same) {
+    window.opener.postMessage({type: "diwan-ms-code", code: q.get("code"), state: q.get("state"), error: q.get("error")}, location.origin); }
+  history.replaceState(null, "", location.pathname); setTimeout(function(){ window.close(); }, 300); })();
+</script></body></html>

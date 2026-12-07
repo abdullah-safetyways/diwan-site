@@ -1,4 +1,4 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><title>ديوان القضايا</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" type="image/png" sizes="192x192" href="icon-192.png"><link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ديوان القضايا"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#151547"><style>:root{color-scheme:light dark}body{margin:0}[hidden]{display:none!important}img{max-width:100%}</style><script src="supabase.js"></script><script src="config.js"></script><script src="cloud-runtime.js"></script><script src="cloud-files.js"></script></head><body><title>ديوان القضايا</title>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><title>ديوان القضايا</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" type="image/png" sizes="192x192" href="icon-192.png"><link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ديوان القضايا"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#151547"><style>:root{color-scheme:light dark}body{margin:0}[hidden]{display:none!important}img{max-width:100%}</style><script src="supabase.js"></script><script src="config.js"></script><script src="cloud-runtime.js"></script><script src="cloud-files.js"></script><script src="onedrive-backup.js"></script></head><body><title>ديوان القضايا</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
@@ -1775,7 +1775,7 @@ function vSync(){
   <div class="grid" style="align-content:start">
   ${false ? `<section class="panel"><header><h2>إضافة إلى الديوان</h2></header><div style="display:flex;gap:8px;flex-wrap:wrap">${can("cases.edit")?`<button class="btn primary" id="caseNew2" ${S.canWrite?"":"disabled"}>+ قضية جديدة</button>`:""}${can("billing.edit")?`<button class="btn" id="ctNew2" ${S.canWrite?"":"disabled"}>+ عقد سنوي جديد</button>`:""}</div>
     <p class="sub" style="margin:8px 0 0">القضية الجديدة تُضاف${can("billing.view")?" مع عقد أتعابها بالمعاملة وتواريخ فوترتها":""}. وإن كانت مقيدة في ناجز فأدخل رقمها؛ يكمل التحديث من ناجز جلساتها وأحكامها.</p></section>` : ""}
-  ${odLinkPanel()}${xPanel()}${dupPanel()}${backupPanel()}${filesCopyPanel()}${aiUsePanel()}${trashPanel()}</div></div>`;
+  ${odLinkPanel()}${xPanel()}${dupPanel()}${backupPanel()}${filesCopyPanel()}${odBackupPanel()}${aiUsePanel()}${trashPanel()}</div></div>`;
 }
 
 // ---------- money, dates and the billing model (contracts + case fees), independent of Odoo
@@ -4102,7 +4102,7 @@ function backupPanel(){
     <p class="sub" style="margin:8px 0 0">«فحص نسخة» يقارن ملف النسخة بما في الديوان الآن دون أن يغيّر شيئاً، ثم تسترجع منه ما تختار. <b>ملفات المكتب</b> (مستندات القضايا في «ملفات المكتب») لا تدخل في هذا الملف لحجمها؛ في النسخة قائمة بها فقط. وقاعدة البيانات نفسها تُنسخ تلقائياً كل يوم لدى المزوّد وتُحفظ أسبوعاً.</p>${backupCheckHtml()}</section>`;
 }
 function bindBackup(){
-  bindBackupCheck(); bindOfficeTools(); const b = $("bkGo"); if (!b) return;
+  bindBackupCheck(); bindOfficeTools(); bindOdBackup(); const b = $("bkGo"); if (!b) return;
   // the panel re-renders when office/backup is written, so the status line is looked up fresh each time (v34)
   const say = (m) => { S.bkState = m; const st = $("bkState"); if (st) st.textContent = m; };
   b.onclick = async () => { b.disabled = true;
@@ -9285,6 +9285,9 @@ function uxRoutineItems(){
   if (!(S.me?.owner || S.me?.legacy)) return [];
   const out = []; const b = S.office?.backup; const ba = uxAge(b?.at);
   if (!b || ba > UX_ROUTINE_DAYS) out.push({k: "backup", t: b ? `مضى على آخر نسخة احتياطية ${arN(ba, "يوم واحد", "يومان", "أيام", "يوماً")}` : "لم تُحفظ نسخة احتياطية من داخل الديوان بعد", go: "bkGo", btn: "النسخة الاحتياطية"});
+  // (07/12) نسخ ملفات المكتب إلى ون درايف: بعد أول ضبط، إن مضى أكثر من 7 أيام أو لم تُنسخ بعد
+  const od = S.office?.onedrive; const oa = uxAge(od?.last?.at);
+  if (S.me?.owner && od?.clientId && (!od.last || oa > UX_ROUTINE_DAYS)) out.push({k: "onedrive", t: od.last ? `مضى على آخر نسخ لملفات المكتب إلى ون درايف ${arN(oa, "يوم واحد", "يومان", "أيام", "يوماً")}` : "لم تُنسخ ملفات المكتب إلى ون درايف بعد", go: "odGo", btn: "نسخ ملفات المكتب"});
   const mn = S.meta?.moen; const ma = uxAge(mn?.syncedAt);
   if (mn?.syncedAt && ma > UX_ROUTINE_DAYS && can("najiz.sync")) out.push({k: "moen", t: `آخر تحديث من «معين» (ديوان المظالم) قبل ${arN(ma, "يوم واحد", "يومين", "أيام", "يوماً")}`, go: "mnPanel", btn: "ربط معين"});
   const snoozed = (k) => { try { return +localStorage.getItem("dq.routine." + k) > Date.now(); } catch { return false; } };
@@ -9833,6 +9836,40 @@ function bindOfficeTools(){
     catch (e) { say("تعذّر تجهيز الملف المضغوط: " + (e?.message || "")); }
     render(); });
 }
+// ---------- (07/12) نسخ ملفات المكتب إلى ون درايف المكتب (site/cloud/onedrive-backup.js) — للمالك وحده
+// الإعدادات (معرّف التطبيق والمستأجر، وليسا سراً) وآخر نسخة في office/onedrive؛ المجلدات المستثناة في vip/backupExclude لأن أسماءها سرية.
+const OD_DAYS = 7;
+function odBackupPanel(){
+  if (!S.me?.owner || !window.diwanOneDrive || !window.diwanCloudFiles?.manifest) return ""; const O = S.office?.onedrive || {}; const U = S.odUI || (S.odUI = {});
+  const last = O.last; const age = last?.at ? Math.floor((Date.now() - new Date(last.at)) / 864e5) : null;
+  return `<section class="panel" id="odPanel"><header><h2>نسخ ملفات المكتب إلى ون درايف</h2><span class="sub">ينسخ الجديد والمتغيّر فقط إلى مجلد «${esc(O.folder || "نسخة الديوان")}»</span></header>
+    ${last ? `<p class="sub" style="margin:0 0 8px">آخر نسخة: ${esc(fmtD(last.at.slice(0, 10)))} — ${fmtMoney.format(last.files || 0)} ملف (${fmtSize(last.bytes || 0)})${last.failed ? `، وتعذّر ${fmtMoney.format(last.failed)}` : ""}${last.left ? `، وبقي ${fmtMoney.format(last.left)} لم يُنسخ` : ""}، ومستثنى ${fmtMoney.format(last.skipped || 0)}.${age > OD_DAYS ? ` <b>مضى ${fmtMoney.format(age)} يوماً.</b>` : ""}</p>` : `<p class="sub" style="margin:0 0 8px">لم تُنسخ الملفات إلى ون درايف بعد. أول نسخة تنسخ الكل (قرابة 6 غيغابايت) وتستغرق وقتاً؛ إن انقطعت تُكمل من حيث توقفت.</p>`}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px"><label>معرّف التطبيق (Application (client) ID)<input id="odClient" dir="ltr" value="${esc(O.clientId || "")}"></label><label>معرّف المستأجر (Directory (tenant) ID)<input id="odTenant" dir="ltr" value="${esc(O.tenant || "")}"></label></div>
+    <details style="margin-top:8px" id="odExBox"><summary>المجلدات التي لا تُنسخ (القضايا الكبيرة)</summary>
+      <p class="sub">مجلد في كل سطر، بمساره كما في الديوان (مثل: Law Firm/قضايا العملاء/…). لا يراها غيرك، وكل ملف تحتها لا يُقرأ ولا يُرسل.</p>
+      ${U.exErr ? `<div class="notice err">${esc(U.exErr)}</div>` : ""}<textarea id="odEx" rows="4" dir="rtl" style="width:100%">${esc((U.ex || []).join("\n"))}</textarea></details>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn" id="odSave">حفظ الإعدادات</button><button class="btn primary" id="odGo" ${U.running || !O.clientId ? "disabled" : ""}>نسخ الجديد إلى ون درايف</button>${U.running ? `<button class="btn ghost" id="odStop">إيقاف</button>` : ""}<span class="sub" id="odState">${esc(U.state || "")}</span></div></section>`;
+}
+async function odReadExclude(){ const sb = window.diwanCloud?.sb; const {data, error} = await sb.rpc("vip_ok"); if (error || data !== true) throw new Error("vip_ok");
+  const d = await S.db.doc("vip/backupExclude").get(); const x = d.exists ? d.data() : {folders: []}; if (!Array.isArray(x.folders)) throw new Error("bad"); return x.folders; }
+function bindOdBackup(){
+  const U = S.odUI || (S.odUI = {}); const say = (m) => { U.state = m; const st = $("odState"); if (st) st.textContent = m; };
+  const box = $("odExBox"); if (box && !U.exLoaded) box.addEventListener("toggle", async () => { if (!box.open || U.exLoaded) return; try { U.ex = await odReadExclude(); U.exErr = null; } catch { U.exErr = "تعذّرت قراءة القائمة (للمالك وحده)."; } U.exLoaded = true; render(); requestAnimationFrame(() => { const b = $("odExBox"); if (b) b.open = true; }); }, {once: true});
+  const sv = $("odSave"); if (sv) sv.onclick = async () => { sv.disabled = true;
+    try { const O = S.office?.onedrive || {}; await S.db.doc("office/onedrive").set({...O, clientId: $("odClient").value.trim(), tenant: $("odTenant").value.trim(), folder: O.folder || "نسخة الديوان"});
+      if (U.exLoaded && !U.exErr) { const folders = [...new Set($("odEx").value.split("\n").map(s => s.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean))]; await S.db.doc("vip/backupExclude").set({folders, updatedAt: new Date().toISOString()}); U.ex = folders; }
+      say("حُفظت الإعدادات."); } catch { say("تعذّر الحفظ."); } render(); };
+  const st = $("odStop"); if (st) st.onclick = () => { U.stop = true; say("يتوقف بعد الملف الحالي…"); };
+  const go = $("odGo"); if (go) go.onclick = async () => { const O = S.office?.onedrive || {}; const D = window.diwanOneDrive, F = window.diwanCloudFiles; U.running = true; U.stop = false; render();
+    try { say("ادخل بحساب ون درايف المكتب في النافذة المنبثقة…");
+      const tok = await D.signIn({clientId: O.clientId, tenant: O.tenant, redirectUri: new URL("od-callback.html", location.href).href});
+      const out = await D.run({isOwner: async () => !!S.me?.owner, readExclude: odReadExclude, listFiles: () => F.manifest(), download: (p) => F.fetchPath(p),
+        graph: D.graphClient(() => tok.get()), folder: O.folder || "نسخة الديوان", say, stop: () => U.stop,
+        record: (last) => S.db.doc("office/onedrive").set({...(S.office?.onedrive || {}), last})});
+      say(`انتهت: نُسخ ${fmtMoney.format(out.files)} ملف${out.failed ? `، وتعذّر ${fmtMoney.format(out.failed)} (أعد الضغط لإكمالها)` : ""}${out.left ? `، وبقي ${fmtMoney.format(out.left)}` : ""}.`); }
+    catch (e) { say(e?.message || "تعذّر النسخ."); }
+    U.running = false; render(); };
+}
 
 // ---------- التحقق من المواد النظامية من مصادرها الرسمية (13/11): زر في «الصياغة» يستخرج من المسودة الإحالات إلى المواد وحدها
 // («المادة (…) من نظام …») ويطلب من المساعد أن يبحث عن نص كل مادة في المواقع الرسمية (هيئة الخبراء، أم القرى، وزارة العدل) ويعرض
@@ -9976,7 +10013,7 @@ async function vipLoad(force){
   if (!vipSee() || !S.db) return [];
   if (S.vipUI.list && !force) return S.vipUI.list;
   if (!(await vipGuard())) { S.vipUI.list = []; return []; }   // without the protection in the database nothing is read or written
-  try { const q = await S.db.collection("vip").get(); S.vipUI.list = q.docs.map(d => vipNorm({...d.data(), id: d.id})); S.vipUI.err = null; }
+  try { const q = await S.db.collection("vip").get(); S.vipUI.list = q.docs.filter(d => d.id !== "backupExclude").map(d => vipNorm({...d.data(), id: d.id})); /* (07/12) vip/backupExclude: المجلدات المستثناة من نسخ ون درايف، ليست قضية */  S.vipUI.err = null; }
   catch { S.vipUI.err = "تعذّرت قراءة القضايا الكبيرة الآن."; S.vipUI.list = S.vipUI.list || []; }
   return S.vipUI.list;
 }
