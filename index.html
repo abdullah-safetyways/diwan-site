@@ -9857,7 +9857,7 @@ function bindOdBackup(){
   const U = S.odUI || (S.odUI = {}); const say = (m) => { U.state = m; const st = $("odState"); if (st) st.textContent = m; };
   const box = $("odExBox"); if (box && !U.exLoaded) box.addEventListener("toggle", async () => { if (!box.open || U.exLoaded) return; try { U.ex = await odReadExclude(); U.exErr = null; } catch { U.exErr = "تعذّرت قراءة القائمة (للمالك وحده)."; } U.exLoaded = true; render(); requestAnimationFrame(() => { const b = $("odExBox"); if (b) b.open = true; }); }, {once: true});
   const sv = $("odSave"); if (sv) sv.onclick = async () => { sv.disabled = true;
-    try { const O = S.office?.onedrive || {}; await S.db.doc("office/onedrive").set({...O, clientId: $("odClient").value.trim(), tenant: $("odTenant").value.trim(), folder: O.folder || "نسخة الديوان"});
+    try { const O = S.office?.onedrive || {}; await S.db.doc("office/onedrive").set({...O, clientId: $("odClient") ? $("odClient").value.trim() : (O.clientId || ""), tenant: $("odTenant") ? $("odTenant").value.trim() : (O.tenant || ""),   /* (09/12) بعد الربط لا تظهر الخانتان، فكان الحفظ يتعذّر */ folder: O.folder || "نسخة الديوان"});
       if (U.exLoaded && !U.exErr) { const folders = [...new Set($("odEx").value.split("\n").map(s => s.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean))]; await S.db.doc("vip/backupExclude").set({folders, updatedAt: new Date().toISOString()}); U.ex = folders; }
       say("حُفظت الإعدادات."); } catch { say("تعذّر الحفظ."); } render(); };
   const st = $("odStop"); if (st) st.onclick = () => { U.stop = true; say("يتوقف بعد الملف الحالي…"); };
