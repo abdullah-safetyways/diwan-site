@@ -303,13 +303,13 @@
       try { await secondFactor();
         ({data: {session}} = await sb.auth.refreshSession()); if (!session) throw new Error("انتهت جلستك على هذا الجهاز؛ ادخل من جديد"); SESSION = session;
         await newPassword(); ({data: {session}} = await sb.auth.getSession()); if (!session) throw new Error("انتهت جلستك على هذا الجهاز؛ ادخل من جديد"); SESSION = session; }
-      catch (e) { note = AR(e.message || String(e)); await sb.auth.signOut().catch(() => {}); continue; }
+      catch (e) { note = AR(e.message || String(e)); await sb.auth.signOut({scope: "local"}).catch(() => {}); continue; }
       break;
     }
     let who = null;
     for (;;) { const r = await sb.rpc("whoami"); if (!r.error) { who = r.data; break; }
       await new Promise((res) => { screen(`<p>تعذّر الاتصال بقاعدة المكتب: ${String(err(r.error).message || "").replace(/[<>&"]/g, "")}</p><button type="button" id="dcRetry">إعادة المحاولة</button><button type="button" class="link" id="dcOut2">خروج</button>`);
-        document.getElementById("dcRetry").onclick = res; document.getElementById("dcOut2").onclick = async () => { await sb.auth.signOut().catch(() => {}); location.reload(); }; }); }
+        document.getElementById("dcRetry").onclick = res; document.getElementById("dcOut2").onclick = async () => { await sb.auth.signOut({scope: "local"}).catch(() => {}); location.reload(); }; }); }
     WHO = who;
     // a representative hears no change events for the cases (he never reads the rows): his copy is refreshed every minute while the page is in view
     if (who && who.client && !who.staff) setInterval(() => { if (document.visibilityState === "visible") portalLoad().catch(() => {}); }, 60000);
@@ -338,7 +338,7 @@
     const b = (id, t) => `<button id="${id}" style="background:none;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;font:inherit">${t}</button>`;
     bar.innerHTML = `<b style="color:#c9a263">${CFG.label || "النسخة السحابية"}</b><span>${(WHO?.name || SESSION.user.email || "").replace(/[<>&"]/g, "")}</span><span style="margin-inline-start:auto;display:flex;gap:6px;flex-wrap:wrap">${WHO?.owner ? b("dcAcc", "الحسابات") : ""}${b("dcOut", "خروج")}</span>`;
     document.body.prepend(bar);
-    bar.querySelector("#dcOut").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+    bar.querySelector("#dcOut").onclick = async () => { await sb.auth.signOut({scope: "local"}); location.reload(); };
     const acc = bar.querySelector("#dcAcc"); if (acc) acc.onclick = accounts;
   }
   async function accounts(){
