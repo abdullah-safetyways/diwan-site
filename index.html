@@ -4799,11 +4799,12 @@ function memoStats(list){
   return {late: open.filter(memoLate).length, soon: open.filter(m => m.due && m.due >= T && daysUntil(m.due) <= 14).length, review: open.filter(m => m.status==="review").length,
     filed30: list.filter(m => m.status==="filed" && m.filedAt && daysUntil(m.filedAt) >= -30), open};
 }
-function memoTabs(){ const t = S.memoUI?.tab || "work"; const wl = workItems(S.uid).filter(i=>i.due&&i.due<todayKey()).length; return `<div class="tabs" role="tablist" style="margin-bottom:12px"><button class="tab" role="tab" data-mtab="work" aria-selected="${t==="work"}">عملي${wl?` <span class="pill crit">${wl}</span>`:""}</button>${canSeeTeam()?`<button class="tab" role="tab" data-mtab="team" aria-selected="${t==="team"}">الفريق</button>`:""}${viewAllowed("filing")?`<button class="tab" role="tab" data-mtab="filing" aria-selected="${t==="filing"}">رفع الدعاوى${filingCases().length?` (${filingCases().length})`:""}</button>`:""}</div>`; }
+function memoTabs(){ const t = S.memoUI?.tab || "work"; const wl = workItems(S.uid).filter(i=>i.due&&i.due<todayKey()).length; return `<div class="tabs" role="tablist" style="margin-bottom:12px"><button class="tab" role="tab" data-mtab="work" aria-selected="${t==="work"}">عملي${wl?` <span class="pill crit">${wl}</span>`:""}</button>${canSeeTeam()?`<button class="tab" role="tab" data-mtab="team" aria-selected="${t==="team"}">الفريق</button>`:""}<button class="tab" role="tab" data-mtab="closed" aria-selected="${t==="closed"}">المقفلة</button>${viewAllowed("filing")?`<button class="tab" role="tab" data-mtab="filing" aria-selected="${t==="filing"}">رفع الدعاوى${filingCases().length?` (${filingCases().length})`:""}</button>`:""}</div>`; }
 function vMemos(){
   const UI = S.memoUI = S.memoUI || {f:"open"}; const all = memosAll(); const st = memoStats(all); const T = todayKey();
   if (UI.tab==="tasks" || UI.tab==="memos" || (UI.tab==="team" && !canSeeTeam())) UI.tab = "work";   // old links to the two lists open «عملي»
   if (UI.tab==="tasks") return header("المذكرات والمهام", "ما على المكتب أن يكتبه ويقدّمه، وما على كل عضو أن ينجزه") + memoTabs() + vTasks();
+  if (UI.tab==="closed") return header("المذكرات والمهام", "ما أُقفل: المذكرات المقدَّمة والملغاة والمهام المنجزة، الأحدث أولاً") + memoTabs() + vClosed();
   if (UI.tab==="filing" && viewAllowed("filing")) return vFiling();
   if ((UI.tab||"work")==="work") return header("المذكرات والمهام", "ما عليك اليوم وهذا الأسبوع — المهام والمذكرات معاً") + memoTabs() + vWork();
   if (UI.tab==="team" && canSeeTeam()) return header("المذكرات والمهام", "توزيع العمل على الفريق ومتابعته") + memoTabs() + vTeam();
@@ -10399,6 +10400,48 @@ function aiKeyHomeNote(){
   return (K.bad || K.st.state === "rejected" || K.st.state === "none") ? `<div class="notice warn" style="margin-bottom:10px"><b>المساعد متوقف:</b> ${K.st.state === "none" ? "لا مفتاح محفوظ" : "المفتاح مرفوض (منتهٍ أو محذوف)"}. <button class="btn sm" type="button" data-nav="staff">استبدل المفتاح</button></div>` : "";
 }
 
+// ---------- «المقفلة» (15/12, Abdullah: «المذكرات والمهام التي يتم إقفالها لا تظهر في خانة المذكرات، احتاج تكون قائمة عندي علشان ارجع لما تم إقفاله»)
+// A read-back list inside «المذكرات والمهام»: the tasks done and the memos filed or cancelled, newest first. Nothing is written or
+// removed here; a task can still be reopened by unticking it, as everywhere else. The confidential register is not in S.cases, so its
+// work never appears here.
+const closedAt = (i) => String((i.k==="task" ? i.x.doneAt : (i.x.status==="filed" ? i.x.filedAt : i.x.cancelledAt)) || i.x.updatedAt || "").slice(0,10);
+function closedItems(uid){
+  const live = (id) => { if (!id) return true; const c = S.cases.get(id); return !!c && !c.deleted; };
+  const who = (x) => !uid || (uid===S.uid ? (x.status ? memoMine(x) : taskMine(x)) : x.assignee===uid);
+  return [...tasksAll().filter(t => t.done && live(t.caseId) && who(t)).map(t => ({k:"task", x:t})),
+          ...memosAll().filter(m => !memoOpen(m) && who(m)).map(m => ({k:"memo", x:m}))]
+    .map(i => ({...i, at: closedAt(i)})).sort((a,b) => b.at.localeCompare(a.at));
+}
+function closedMatch(i, q){
+  if (!q) return true; const c = i.x.caseId ? S.cases.get(i.x.caseId) : null; const n = (t) => normName(String(t||""));
+  const hay = [i.k==="task" ? i.x.title : memoKind(i.x.kind).t, i.x.note, i.x.notes, i.x.client, c?.title, c?.caseNo, i.x.assignee ? memberName(i.x.assignee) : ""].map(n).join(" ");
+  return n(q).split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
+function vClosed(){
+  const UI = S.closedUI = S.closedUI || {f:"all", who:"", q:"", n:60};
+  const team = canSeeTeam(); const who = team ? (UI.who==="me" ? S.uid : UI.who || "") : S.uid;
+  const all = closedItems(who).filter(i => closedMatch(i, UI.q));
+  const FL = [["all","الكل",()=>true],["filed","مذكرات قُدّمت",i=>i.k==="memo"&&i.x.status==="filed"],["cancelled","مذكرات ملغاة",i=>i.k==="memo"&&i.x.status==="cancelled"],["done","مهام منجزة",i=>i.k==="task"]];
+  const f = FL.find(x => x[0]===UI.f) || FL[0]; const list = all.filter(f[2]); const shown = list.slice(0, UI.n||60);
+  const months = []; for (const i of shown) { const k = i.at.slice(0,7) || "—"; const g = months[months.length-1]; if (g && g.k===k) g.list.push(i); else months.push({k, list:[i]}); }
+  const mName = (k) => k==="—" ? "بلا تاريخ" : new Date(k+"-01T12:00:00").toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", {month:"long", year:"numeric"});
+  const members = team ? qaMembers() : [];
+  return `<div class="toolbar" style="margin:12px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <input class="inp" id="closedQ" type="search" placeholder="ابحث برقم القضية أو اسمها أو عنوان المهمة" value="${esc(UI.q||"")}" style="flex:1;min-width:200px">
+    ${members.length ? `<label class="sub">عمل: <select class="inp" id="closedWho" style="width:auto;display:inline-block"><option value="" ${!UI.who?"selected":""}>كل الفريق</option><option value="me" ${UI.who==="me"?"selected":""}>أنا</option>${members.filter(m=>m.uid!==S.uid).map(m=>`<option value="${esc(m.uid)}" ${m.uid===UI.who?"selected":""}>${esc(m.name)}</option>`).join("")}</select></label>` : ""}</div>
+  <div class="chips" style="margin-bottom:12px">${FL.map(([k,l,fn]) => `<button class="chip" data-clf="${k}" aria-pressed="${f[0]===k}">${l} <span class="num muted">${all.filter(fn).length}</span></button>`).join("")}</div>
+  ${shown.length ? months.map(g => `<section class="panel work-b"><header><h2>${esc(mName(g.k))} <span class="pill">${g.list.length}</span></h2></header>
+    ${g.list.map(i => i.k==="task" ? `<div class="tasks">${taskRow(i.x)}</div>` : memoRow(i.x)).join("")}</section>`).join("")
+    + (list.length > shown.length ? `<div style="text-align:center;margin:12px 0"><button class="btn" id="closedMore">عرض المزيد (${list.length - shown.length})</button></div>` : "")
+    : `<div class="empty">${UI.q ? "لا نتيجة لهذا البحث بين المقفلة." : "لا مذكرات ولا مهام مقفلة بعد."}</div>`}`;
+}
+function bindClosed(){
+  const q = $("closedQ"); if (q) { let tm; q.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { S.closedUI = {...(S.closedUI||{}), q:q.value, n:60}; render(); const q2 = $("closedQ"); if (q2) { q2.focus(); q2.setSelectionRange(q2.value.length, q2.value.length); } }, 300); }; }
+  const w = $("closedWho"); if (w) w.onchange = () => { S.closedUI = {...(S.closedUI||{}), who:w.value, n:60}; render(); };
+  document.querySelectorAll("[data-clf]").forEach(b => b.onclick = () => { S.closedUI = {...(S.closedUI||{}), f:b.dataset.clf, n:60}; render(); });
+  const m = $("closedMore"); if (m) m.onclick = () => { S.closedUI = {...(S.closedUI||{}), n:(S.closedUI?.n||60) + 60}; render(); };
+}
+
 // ---------- events
 // the home page's third column exists on wide screens only: its panels move there, and back when the window narrows
 const WIDE = window.matchMedia ? window.matchMedia("(min-width:1500px)") : null;
@@ -10406,7 +10449,7 @@ if (WIDE) { try { WIDE.addEventListener("change", () => { if (S.view==="home") r
 function homeRail(){ const r = $("homeRail"); if (!r || !WIDE?.matches) return; [...document.querySelectorAll("[data-rail]")].sort((a,b)=>a.dataset.rail-b.dataset.rail).forEach(p => r.append(p)); }
 function afterRender(){
   homeRail();
-  uiTrim(); foldPanels(); bindAccessReq(); bindAiKey(); bindVip(); bindLibrary(); bindLearn(); bindStaff(); bindBackup(); if (S.view==="sync") { bindNajizSync(); bindMoenSync(); } bindMemos(); bindKpi(); bindContracts2(); bindPortal(); bindConflict(); bindChecklists(); bindTrust(); bindTime(); bindComms(); bindTasks(); bindWork(); bindAssist(); bindNzPolicy(); bindOdLink(); bindStale(); bindRequests(); bindExtract(); bindLedger(); bindNzReqs(); bindFiling(); bindTracks(); bindCrm(); bindTrackSections(); nzEnforce();
+  uiTrim(); foldPanels(); bindAccessReq(); bindAiKey(); bindVip(); bindLibrary(); bindLearn(); bindStaff(); bindBackup(); if (S.view==="sync") { bindNajizSync(); bindMoenSync(); } bindMemos(); bindKpi(); bindContracts2(); bindPortal(); bindConflict(); bindChecklists(); bindTrust(); bindTime(); bindComms(); bindTasks(); bindWork(); bindClosed(); bindAssist(); bindNzPolicy(); bindOdLink(); bindStale(); bindRequests(); bindExtract(); bindLedger(); bindNzReqs(); bindFiling(); bindTracks(); bindCrm(); bindTrackSections(); nzEnforce();
   document.querySelectorAll("[data-ftab]").forEach(b=>b.onclick=()=>{ S.finTab=b.dataset.ftab; render(); });
   document.querySelectorAll("[data-onb]").forEach(b=>b.onclick=()=>{ const [v,t] = b.dataset.onb.split(":"); if (t) S.learnTab = t; go(v); });
   const ox = $("onbHide"); if (ox) ox.onclick = () => { try { localStorage.setItem("dq.onb", "1"); } catch {} S.onbHidden = true; render(); };
