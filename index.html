@@ -1251,7 +1251,7 @@ function sakPill(c){ const a = sakAwait(c); return a ? ` <button type="button" c
 function feeKindPill(c){
   if (!can("billing.view") || (c.kind && c.kind!=="case")) return "";
   const eng = c.engagementId ? S.cases.get(c.engagementId) : null;
-  const xp = !c.fees?.items?.length && !eng ? execParentOf(c) : null; const [t, cls] = xp ? ["ضمن أتعاب القضية "+(xp.caseNo||xp.title||""), "ok"] : eng ? ["ضمن عقد سنوي: "+(eng.client||eng.title||""), "ok"] : c.fees?.items?.length ? ["عقد أتعاب بالمعاملة"+(c.fees.signed?"":" — مسودة"), c.fees.signed?"ok":"warn"] : c.feesNA ? ["بلا أتعاب مستقلة", ""] : ["لا عقد أتعاب بعد", "crit"];
+  const xp = !c.fees?.items?.length && !eng ? execParentOf(c) : null; const [t, cls] = xp ? ["ضمن أتعاب القضية "+(xp.caseNo||xp.title||""), "ok"] : !eng && execNoFee(c) ? ["طلب تنفيذ: لا يُطلب له عقد أتعاب", ""] : eng ? ["ضمن عقد سنوي: "+(eng.client||eng.title||""), "ok"] : c.fees?.items?.length ? ["عقد أتعاب بالمعاملة"+(c.fees.signed?"":" — مسودة"), c.fees.signed?"ok":"warn"] : c.feesNA ? ["بلا أتعاب مستقلة", ""] : ["لا عقد أتعاب بعد", "crit"];
   return ` <button type="button" class="pill ${cls}" data-tab="fees" style="border:0;cursor:pointer" title="الأتعاب">${esc(t)}</button>`;
 }
 function ourParty(c){ return (c.najiz?.parties||[]).find(p=>p.ours) || null; }
@@ -1916,7 +1916,7 @@ function billingItems(){
     else if (b.state === "paid" && pa != null) { if (pa > b.total + 0.005) b.over = r2(pa - b.total); else if (pa < b.total - 0.005) b.short = r2(b.total - pa); } }
   return out;
 }
-const openCasesWithoutFees = () => allCases().filter(c => OPEN.has(c.status) && !(c.fees?.items?.length) && !c.engagementId && !c.feesNA && !execParentOf(c));
+const openCasesWithoutFees = () => allCases().filter(c => OPEN.has(c.status) && !(c.fees?.items?.length) && !c.engagementId && !c.feesNA && !execNoFee(c));
 // ---------- case fees: arrangement editor, schedule and payments
 function feeDraftFor(key, fz){
   S.feeDraft = S.feeDraft || {};
@@ -2046,12 +2046,13 @@ function openBillAction(btn){
       toast(act==="pay" && patch.partial ? `سُجّل سداد جزئي؛ المتبقي ${sar(r2(b.total - patch.paidAmount))} ريال` : act==="pay" && patch.paidAmount!=null && b.total!=null && patch.paidAmount > b.total + 0.005 ? `حُفظ؛ فائض ${sar(r2(patch.paidAmount - b.total))} ريال على المستحق` : "حُفظ"); } };
 }
 function tabFees(c){
-  const fz = c.fees; const xpar = !fz?.items?.length && !c.engagementId ? execParentOf(c) : null; const editing = S.feeEditing===c.id || (!fz?.items?.length && !xpar);
+  const fz = c.fees; const xpar = !fz?.items?.length && !c.engagementId ? execParentOf(c) : null; const xalone = !xpar && execNoFee(c); const editing = S.feeEditing===c.id || (!fz?.items?.length && !xpar && !xalone);
   const eng = c.engagementId ? S.cases.get(c.engagementId) : null;
   const items = billingItems().filter(b=>b.src==="case" && b.id===c.id);
   const sum = (st) => billSum(items, st);
   return `<div class="cols"><div class="grid" style="align-content:start">
     ${xpar && S.feeEditing!==c.id ? `<div class="notice">طلب التنفيذ هذا تابع للقضية <button class="btn ghost sm" style="padding:0" data-case="${esc(xpar.id)}" data-tab="fees">${esc(xpar.caseNo||xpar.title||"")}</button>، وأتعابه ضمن أتعابها؛ لا يحتاج عقد أتعاب خاصاً به.${can("billing.edit") && S.canWrite ? ` <button class="btn sm ghost" type="button" data-xmfee="${esc(c.id)}">له أتعاب مستقلة؟ سجّلها</button>` : ""}</div>` : ""}
+    ${xalone && S.feeEditing!==c.id ? `<div class="notice">طلب تنفيذ مستقل ليس له قضية في الديوان: لا يُطلب له عقد أتعاب.${can("billing.edit") && S.canWrite ? ` <button class="btn sm ghost" type="button" data-xmfee="${esc(c.id)}">له أتعاب؟ سجّلها</button>` : ""}</div>` : ""}
     ${eng?`<div class="notice">هذه القضية ضمن <button class="btn ghost sm" style="padding:0" data-case="${esc(eng.id)}">${esc(eng.title||"عقد أتعاب سنوي")}</button>${eng.contract?.scope?" — "+esc(eng.contract.scope.slice(0,120)):""}. أتعابها داخل العقد السنوي، فلا يُحرَّر لها عقد بالمعاملة إلا إن خرجت عن نطاقه.</div>`:""}
     ${fz?.items?.length?`<section class="panel"><header><h2>عقد الأتعاب بالمعاملة</h2><span class="sub">${fz.contractNo?`رقم ${esc(fz.contractNo)} · `:""}${fz.contractDate?`بتاريخ ${fmtD(fz.contractDate)} · `:""}${fz.signed?'<span class="pill ok">موقَّع</span>':'<span class="pill warn">مسودة</span>'}</span></header><p class="sub" style="margin:0 0 8px">${esc(feeSummary(fz))}</p>
       <div class="sum-row"><div><span class="sub">مستحق غير محصّل</span><b class="num" style="color:var(--crit)">${sar(sum(["due","invoiced"]))}</b></div><div><span class="sub">محصّل</span><b class="num">${sar(sum(["paid"]))}</b></div><div><span class="sub">قادم / بانتظار حدث</span><b class="num">${sar(sum(["upcoming","waiting"]))}</b></div></div>
@@ -4502,7 +4503,7 @@ function bindNajizSync(){ bindPoa();
 
 // ---------- a new case — from Najiz or added by hand, by anyone in the office — waits in «استكمال البيانات» until whoever
 // edits billing (the owner) records its fee agreement, links it to an annual contract, or marks it as having no fees of its own
-const feePending = (c) => OPEN.has(c.status) && !!c.createdAt && !(c.exec?.kind === "request" && (c.exec.submittedAt || "") < addDays(todayKey(), -60)) && !(c.fees?.items?.length && c.fees.src!=="doc") && !c.engagementId && !c.feesNA && !execParentOf(c);
+const feePending = (c) => OPEN.has(c.status) && !!c.createdAt && !(c.exec?.kind === "request" && (c.exec.submittedAt || "") < addDays(todayKey(), -60)) && !(c.fees?.items?.length && c.fees.src!=="doc") && !c.engagementId && !c.feesNA && !execNoFee(c);
 const dataPending = (c) => (c.needsReview||[]).some(k=>k!=="receivedDate") || !!((c.reviewNotes||[]).length && !c.reviewDone);
 function revFeeBlock(c){
   const id = esc(c.id); const engs = engagements(); const by = c.createdBy ? memberName(c.createdBy) : "";
@@ -5315,7 +5316,7 @@ function bindConflict(){
 const INTAKE_ITEMS = [
   ["conflict", "فحص تعارض المصالح", c => c.conflict?.result ? (c.conflict.result==="blocked" ? "bad" : "ok") : null, c => `<button class="btn sm" type="button" data-cfcase="${esc(c.id)}">${c.conflict?"إعادة الفحص":"افحص الآن"}</button>`],
   ["poa", "الوكالة: رقمها وتاريخ انتهائها", c => c.poa?.no ? (c.poa.expires && c.poa.expires < todayKey() ? "bad" : "ok") : null, c => `<button class="btn sm" type="button" data-poa="${esc(c.id)}">${c.poa?.no?"تعديل":"تسجيل الوكالة"}</button>`],
-  ["fees", "عقد الأتعاب بالمعاملة أو العقد السنوي", c => c.fees?.items?.length || c.engagementId || c.feesNA || execParentOf(c) ? "ok" : null, c => can("billing.view") ? `<button class="btn sm" type="button" data-tab="fees">الأتعاب</button>` : `<span class="sub">يحرّره مالك المكتب</span>`],
+  ["fees", "عقد الأتعاب بالمعاملة أو العقد السنوي", c => c.fees?.items?.length || c.engagementId || c.feesNA || execNoFee(c) ? "ok" : null, c => can("billing.view") ? `<button class="btn sm" type="button" data-tab="fees">الأتعاب</button>` : `<span class="sub">يحرّره مالك المكتب</span>`],
   ["identity", "هوية الموكل وجواله", c => c.clientIdNo && c.clientPhone ? "ok" : (c.clientIdNo || c.clientPhone ? "partial" : null), c => `<button class="btn sm" type="button" data-editcase>تعديل البيانات</button>`],
   ["docs", "المستندات المطلوبة من الموكل", c => (c.docsNeeded||[]).length ? (c.docsNeeded.every(d=>d.done) ? "ok" : "partial") : null, c => `<button class="btn sm" type="button" data-docsneeded="${esc(c.id)}">${(c.docsNeeded||[]).length?"تحديث القائمة":"تحديد المستندات"}</button>`],
   ["promise", "التقدير الأولي للقضية", c => c.promise ? "ok" : null, c => `<span class="sub">من لوحة «التقدير الأولي» في هذه الصفحة</span>`],
@@ -7242,7 +7243,7 @@ async function xApply(c0, F, R){
   const patch = {}, changes = {};
   for (const [k, {v, m}] of Object.entries(F)) {
     if (k === "fees" && !can("billing.edit")) continue;
-    if (k === "fees" && (c.engagementId || c.feesNA || execParentOf(c))) continue;
+    if (k === "fees" && (c.engagementId || c.feesNA || execNoFee(c))) continue;
     if (xEmpty(c, k)) { patch[k] = v; changes[X_LBL[k]] = ["—", xShow(k, v)]; src[k] = {...m, val:xShow(k, v)}; delete diffs[k]; }
     else if (k !== "fees" && !xSame(k, c[k], v) && !ignored.has(k+":"+xShow(k, v))) diffs[k] = {...m, val:v, show:xShow(k, v), was:xShow(k, c[k])};
     else if (k !== "fees") delete diffs[k]; }
@@ -10483,6 +10484,9 @@ function xmSums(c){
   return a ? `<div class="num">${sar(a)}</div><div class="sub num">محصّل ${sar(got)}</div>` : `<span class="muted small">${L.length} ${L.length===1 ? "طلب" : "طلبات"}</span>`;
 }
 document.addEventListener("click", (e) => { const b = e.target.closest?.("[data-xmfee]"); if (!b) return; S.feeEditing = b.dataset.xmfee; render(); });
+// (15/12, قرار عبدالله) no execution request asks for a fee agreement of its own: under a case its fees are the case's, and one with no
+// case («تبقى مستقلة بلا طلب أتعاب») stays a file of its own that asks for none. Fees the office records on a request still show.
+const execNoFee = (c) => !!c && xmIsExec(c) && !c.fees?.items?.length && !c.engagementId;
 
 // ---------- events
 // the home page's third column exists on wide screens only: its panels move there, and back when the window narrows
