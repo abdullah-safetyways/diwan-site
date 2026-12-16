@@ -741,10 +741,10 @@ function vHome(){
 
 function filteredCases(){
   const q = S.q.trim().toLowerCase();
-  let list = allCases();
+  let list = allCases().filter(c => !execParentOf(c));
   if (S.trackF) list = list.filter(c => trackOf(c)===S.trackF);
-  if (S.filter==="open") list = list.filter(c=>OPEN.has(c.status) && !caseFinished(c)); else if (S.filter==="execution") list = list.filter(c=>(c.status==="execution" || trackOf(c)==="exec") && !caseFinished(c)); else if (S.filter==="mine") list = list.filter(c=>(c.assignees||[]).includes(S.uid)); else if (S.filter!=="all") list = list.filter(c=>c.status===S.filter);
-  if (q) list = list.filter(c => [c.caseNo,(c.otherCaseNos||[]).join(" "),c.title,c.client,c.court,c.circuit,c.subject,c.plaintiff,c.defendant,c.caseType,trackLabel(c),(c.odoo||{}).projectName].join(" ").toLowerCase().includes(q));
+  if (S.filter==="open") list = list.filter(c=>OPEN.has(c.status) && !caseFinished(c)); else if (S.filter==="execution") list = list.filter(c=>((c.status==="execution" || trackOf(c)==="exec") && !caseFinished(c)) || execKidsOpen(c).length); else if (S.filter==="mine") list = list.filter(c=>(c.assignees||[]).includes(S.uid)); else if (S.filter!=="all") list = list.filter(c=>c.status===S.filter);
+  if (q) list = list.filter(c => [c.caseNo,(c.otherCaseNos||[]).join(" "),c.title,c.client,c.court,c.circuit,c.subject,c.plaintiff,c.defendant,c.caseType,trackLabel(c),(c.odoo||{}).projectName,execKidsText(c)].join(" ").toLowerCase().includes(q));
   return list.sort((a,b)=> (a.nextSession && isFuture(a.nextSession) ? a.nextSession : "9").localeCompare(b.nextSession && isFuture(b.nextSession) ? b.nextSession : "9") || (b.lastSession||"").localeCompare(a.lastSession||""));
 }
 function vCases(){
@@ -752,7 +752,7 @@ function vCases(){
   const execN = allCasesAll().filter(c => trackOf(c)==="exec" && c.status!=="closed").length;
   const counts = {}; for (const c of allCases()) counts[c.status]=(counts[c.status]||0)+1;
   const mineN = S.uid ? allCases().filter(c=>(c.assignees||[]).includes(S.uid)).length : 0;
-  const F = [...(mineN?[["mine","قضاياي",mineN]]:[]),["open","المفتوحة",allCases().filter(c=>OPEN.has(c.status) && !caseFinished(c)).length],["active","قيد المرافعة",counts.active||0],["judged","صدر حكم",counts.judged||0],["appeal","استئناف",counts.appeal||0],["supreme","عليا",counts.supreme||0],["execution","تنفيذ",execN + (counts.execution||0)],["archive","غير محدّثة",counts.archive||0],["closed","منتهية",allCasesAll().filter(c=>caseFinished(c)).length],["all","الكل",allCasesAll().length]];
+  const F = [...(mineN?[["mine","قضاياي",mineN]]:[]),["open","المفتوحة",allCases().filter(c=>OPEN.has(c.status) && !caseFinished(c)).length],["active","قيد المرافعة",counts.active||0],["judged","صدر حكم",counts.judged||0],["appeal","استئناف",counts.appeal||0],["supreme","عليا",counts.supreme||0],["execution","تنفيذ",allCasesAll().filter(c=>!execParentOf(c) && ((((c.status==="execution" || trackOf(c)==="exec") && !caseFinished(c))) || execKidsOpen(c).length)).length],["archive","غير محدّثة",counts.archive||0],["closed","منتهية",allCasesAll().filter(c=>!execParentOf(c) && caseFinished(c) && !execKidsOpen(c).length).length],["all","الكل",allCasesAll().filter(c=>!execParentOf(c)).length]];
   return header("القضايا", `${allCases().length} قضية · ${execN} طلب تنفيذ قائم · ${engagements().length} عقود سنوية · ${perCaseContracts().length} عقود بالمعاملة`, `${can("cases.edit")?`<button class="btn" id="cfOpen">${icon("shield")}فحص تعارض</button> `:""}<button class="btn primary" id="caseNew" ${S.canWrite?"":"disabled"}>+ قضية جديدة</button>`) + `
   <div class="toolbar"><label class="search">${icon("search")}<input id="q" type="search" placeholder="رقم القضية، الخصم، الموكل، المحكمة، النوع…" value="${esc(S.q)}" autocomplete="off" aria-label="بحث في القضايا"></label></div>
   <div class="chips" style="margin-bottom:14px">${F.filter(([k,,n]) => n || ["open","all","mine"].includes(k) || S.filter===k).map(([k,l,n])=>`<button class="chip" data-filter="${k}" aria-pressed="${S.filter===k}">${l} <span class="num muted">${n}</span></button>`).join("")}${vipChip()}</div>
@@ -765,7 +765,7 @@ function caseTable(given){
   if (!list.length) return `<div class="empty">لا توجد قضايا مطابقة.</div>`;
   return `<table><thead><tr><th>رقم القضية</th><th>الأطراف</th><th class="hide-sm">المحكمة / الموكل</th><th>الموعد القادم</th><th class="hide-sm">الحالة</th></tr></thead><tbody>${list.map(c=>{ const nx = c.nextSession && isFuture(c.nextSession) ? c.nextSession : null; const rv=(c.needsReview||[]).length && OPEN.has(c.status); return `
     <tr class="clickable" data-case="${esc(c.id)}"><td class="mono">${esc(c.caseNo||"—")}</td>
-    <td><div class="ttl">${esc(c.title)}${rv?'<span class="dot-rev" title="بيانات ناقصة"></span>':""}</div><div class="sub">${esc([trackOf(c)!=="courts"?trackLabel(c):null,c.caseType&&c.caseType!=="غير واضح"&&c.caseType!=="عمل غير قضائي"?c.caseType:null,c.subject].filter(Boolean).join(" · "))}</div></td>
+    <td><div class="ttl">${esc(c.title)}${rv?'<span class="dot-rev" title="بيانات ناقصة"></span>':""}</div><div class="sub">${esc([trackOf(c)!=="courts"?trackLabel(c):null,c.caseType&&c.caseType!=="غير واضح"&&c.caseType!=="عمل غير قضائي"?c.caseType:null,c.subject].filter(Boolean).join(" · "))}</div>${execKidsLine(c)}</td>
     <td class="hide-sm"><div>${esc(c.court||"—")}</div><div class="sub">${esc(c.client||"")}${c.ourSide?" · "+esc(c.ourSide):""}</div></td>
     <td>${nx?`<div class="num">${fmtDate.format(D(nx))}</div>${daysPill(nx)}`:`<span class="muted small">لا يوجد</span>`}</td>
     <td class="hide-sm"><span class="pill ${stCls(c.status)}">${esc(trackStatusLabel(c))}</span>${c.analysis?` <span class="pill ok">محلَّلة</span>`:""}</td></tr>`; }).join("")}</tbody></table>`;
@@ -824,6 +824,7 @@ function vCase(){
     ${c.plaintiff||c.defendant?`<div class="parties"><div class="party ${ours==="المدعي"?"ours":""}"><small>المدعي${ours==="المدعي"?" — موكلنا":""}${srcBadge(c,"plaintiff")}</small><b>${esc(c.plaintiff||"—")}</b>${ours==="المدعي"?partyClientLine(c, c.plaintiff):""}</div><span class="vs">ضد</span><div class="party ${ours==="المدعى عليه"?"ours":""}"><small>المدعى عليه${ours==="المدعى عليه"?" — موكلنا":""}${srcBadge(c,"defendant")}</small><b>${esc(c.defendant||"—")}</b>${ours==="المدعى عليه"?partyClientLine(c, c.defendant):""}</div></div>`:""}
     <div class="facts">${[["المرحلة",c.stage,"stage"],["الموضوع",c.subject,"subject"],[TRACK[trackOf(c)].forum,c.court,"court"],["الدائرة",c.circuit,"circuit"],["الموكل",c.client,"client"],["الموعد",c.trackDue&&!COURT_TRACKS.has(trackOf(c))&&c.trackDue>=todayKey()?fmtD(c.trackDue):null],["صفة الموكل",c.ourSide,"ourSide"],["الموعد القادم",c.nextSession&&isFuture(c.nextSession)?fmtDate.format(D(c.nextSession))+" ("+fmtHijri.format(D(c.nextSession))+")":null]].filter(x=>x[1]).map(([k,v,f])=>`<div><span>${k}:</span><b>${esc(v)}</b>${f?srcBadge(c,f):""}</div>`).join("")}</div>
     ${(c.related||[]).length||eng?`<div class="links">${eng?`<button class="link-chip" data-case="${esc(eng.id)}">${esc(eng.title||"عقد أتعاب سنوي")}</button>`:""}${(c.related||[]).map(r=>{const o=S.cases.get(r);return o&&!o.deleted&&visibleCase(o)?`<button class="link-chip" data-case="${esc(r)}">مرتبطة: ${esc(o.caseNo||"")} ${esc(o.title).slice(0,50)}</button>`:"";}).join("")}</div>`:""}
+    ${execMergeHead(c)}
   </section>
   <div class="tabs" role="tablist">${T.map(([k,l])=>`<button class="tab" role="tab" data-tab="${k}" aria-selected="${S.caseTab===k}">${l}</button>`).join("")}</div>
   <div id="tabBody">${caseTab(c)}</div>`;
@@ -1250,7 +1251,7 @@ function sakPill(c){ const a = sakAwait(c); return a ? ` <button type="button" c
 function feeKindPill(c){
   if (!can("billing.view") || (c.kind && c.kind!=="case")) return "";
   const eng = c.engagementId ? S.cases.get(c.engagementId) : null;
-  const [t, cls] = eng ? ["ضمن عقد سنوي: "+(eng.client||eng.title||""), "ok"] : c.fees?.items?.length ? ["عقد أتعاب بالمعاملة"+(c.fees.signed?"":" — مسودة"), c.fees.signed?"ok":"warn"] : c.feesNA ? ["بلا أتعاب مستقلة", ""] : ["لا عقد أتعاب بعد", "crit"];
+  const xp = !c.fees?.items?.length && !eng ? execParentOf(c) : null; const [t, cls] = xp ? ["ضمن أتعاب القضية "+(xp.caseNo||xp.title||""), "ok"] : !eng && execNoFee(c) ? ["طلب تنفيذ: لا يُطلب له عقد أتعاب", ""] : eng ? ["ضمن عقد سنوي: "+(eng.client||eng.title||""), "ok"] : c.fees?.items?.length ? ["عقد أتعاب بالمعاملة"+(c.fees.signed?"":" — مسودة"), c.fees.signed?"ok":"warn"] : c.feesNA ? ["بلا أتعاب مستقلة", ""] : ["لا عقد أتعاب بعد", "crit"];
   return ` <button type="button" class="pill ${cls}" data-tab="fees" style="border:0;cursor:pointer" title="الأتعاب">${esc(t)}</button>`;
 }
 function ourParty(c){ return (c.najiz?.parties||[]).find(p=>p.ours) || null; }
@@ -1915,7 +1916,7 @@ function billingItems(){
     else if (b.state === "paid" && pa != null) { if (pa > b.total + 0.005) b.over = r2(pa - b.total); else if (pa < b.total - 0.005) b.short = r2(b.total - pa); } }
   return out;
 }
-const openCasesWithoutFees = () => allCases().filter(c => OPEN.has(c.status) && !(c.fees?.items?.length) && !c.engagementId && !c.feesNA);
+const openCasesWithoutFees = () => allCases().filter(c => OPEN.has(c.status) && !(c.fees?.items?.length) && !c.engagementId && !c.feesNA && !execNoFee(c));
 // ---------- case fees: arrangement editor, schedule and payments
 function feeDraftFor(key, fz){
   S.feeDraft = S.feeDraft || {};
@@ -2045,11 +2046,13 @@ function openBillAction(btn){
       toast(act==="pay" && patch.partial ? `سُجّل سداد جزئي؛ المتبقي ${sar(r2(b.total - patch.paidAmount))} ريال` : act==="pay" && patch.paidAmount!=null && b.total!=null && patch.paidAmount > b.total + 0.005 ? `حُفظ؛ فائض ${sar(r2(patch.paidAmount - b.total))} ريال على المستحق` : "حُفظ"); } };
 }
 function tabFees(c){
-  const fz = c.fees; const editing = S.feeEditing===c.id || !fz?.items?.length;
+  const fz = c.fees; const xpar = !fz?.items?.length && !c.engagementId ? execParentOf(c) : null; const xalone = !xpar && execNoFee(c); const editing = S.feeEditing===c.id || (!fz?.items?.length && !xpar && !xalone);
   const eng = c.engagementId ? S.cases.get(c.engagementId) : null;
   const items = billingItems().filter(b=>b.src==="case" && b.id===c.id);
   const sum = (st) => billSum(items, st);
   return `<div class="cols"><div class="grid" style="align-content:start">
+    ${xpar && S.feeEditing!==c.id ? `<div class="notice">طلب التنفيذ هذا تابع للقضية <button class="btn ghost sm" style="padding:0" data-case="${esc(xpar.id)}" data-tab="fees">${esc(xpar.caseNo||xpar.title||"")}</button>، وأتعابه ضمن أتعابها؛ لا يحتاج عقد أتعاب خاصاً به.${can("billing.edit") && S.canWrite ? ` <button class="btn sm ghost" type="button" data-xmfee="${esc(c.id)}">له أتعاب مستقلة؟ سجّلها</button>` : ""}</div>` : ""}
+    ${xalone && S.feeEditing!==c.id ? `<div class="notice">طلب تنفيذ مستقل ليس له قضية في الديوان: لا يُطلب له عقد أتعاب.${can("billing.edit") && S.canWrite ? ` <button class="btn sm ghost" type="button" data-xmfee="${esc(c.id)}">له أتعاب؟ سجّلها</button>` : ""}</div>` : ""}
     ${eng?`<div class="notice">هذه القضية ضمن <button class="btn ghost sm" style="padding:0" data-case="${esc(eng.id)}">${esc(eng.title||"عقد أتعاب سنوي")}</button>${eng.contract?.scope?" — "+esc(eng.contract.scope.slice(0,120)):""}. أتعابها داخل العقد السنوي، فلا يُحرَّر لها عقد بالمعاملة إلا إن خرجت عن نطاقه.</div>`:""}
     ${fz?.items?.length?`<section class="panel"><header><h2>عقد الأتعاب بالمعاملة</h2><span class="sub">${fz.contractNo?`رقم ${esc(fz.contractNo)} · `:""}${fz.contractDate?`بتاريخ ${fmtD(fz.contractDate)} · `:""}${fz.signed?'<span class="pill ok">موقَّع</span>':'<span class="pill warn">مسودة</span>'}</span></header><p class="sub" style="margin:0 0 8px">${esc(feeSummary(fz))}</p>
       <div class="sum-row"><div><span class="sub">مستحق غير محصّل</span><b class="num" style="color:var(--crit)">${sar(sum(["due","invoiced"]))}</b></div><div><span class="sub">محصّل</span><b class="num">${sar(sum(["paid"]))}</b></div><div><span class="sub">قادم / بانتظار حدث</span><b class="num">${sar(sum(["upcoming","waiting"]))}</b></div></div>
@@ -4500,7 +4503,7 @@ function bindNajizSync(){ bindPoa();
 
 // ---------- a new case — from Najiz or added by hand, by anyone in the office — waits in «استكمال البيانات» until whoever
 // edits billing (the owner) records its fee agreement, links it to an annual contract, or marks it as having no fees of its own
-const feePending = (c) => OPEN.has(c.status) && !!c.createdAt && !(c.exec?.kind === "request" && (c.exec.submittedAt || "") < addDays(todayKey(), -60)) && !(c.fees?.items?.length && c.fees.src!=="doc") && !c.engagementId && !c.feesNA;
+const feePending = (c) => OPEN.has(c.status) && !!c.createdAt && !(c.exec?.kind === "request" && (c.exec.submittedAt || "") < addDays(todayKey(), -60)) && !(c.fees?.items?.length && c.fees.src!=="doc") && !c.engagementId && !c.feesNA && !execNoFee(c);
 const dataPending = (c) => (c.needsReview||[]).some(k=>k!=="receivedDate") || !!((c.reviewNotes||[]).length && !c.reviewDone);
 function revFeeBlock(c){
   const id = esc(c.id); const engs = engagements(); const by = c.createdBy ? memberName(c.createdBy) : "";
@@ -4799,11 +4802,12 @@ function memoStats(list){
   return {late: open.filter(memoLate).length, soon: open.filter(m => m.due && m.due >= T && daysUntil(m.due) <= 14).length, review: open.filter(m => m.status==="review").length,
     filed30: list.filter(m => m.status==="filed" && m.filedAt && daysUntil(m.filedAt) >= -30), open};
 }
-function memoTabs(){ const t = S.memoUI?.tab || "work"; const wl = workItems(S.uid).filter(i=>i.due&&i.due<todayKey()).length; return `<div class="tabs" role="tablist" style="margin-bottom:12px"><button class="tab" role="tab" data-mtab="work" aria-selected="${t==="work"}">عملي${wl?` <span class="pill crit">${wl}</span>`:""}</button>${canSeeTeam()?`<button class="tab" role="tab" data-mtab="team" aria-selected="${t==="team"}">الفريق</button>`:""}${viewAllowed("filing")?`<button class="tab" role="tab" data-mtab="filing" aria-selected="${t==="filing"}">رفع الدعاوى${filingCases().length?` (${filingCases().length})`:""}</button>`:""}</div>`; }
+function memoTabs(){ const t = S.memoUI?.tab || "work"; const wl = workItems(S.uid).filter(i=>i.due&&i.due<todayKey()).length; return `<div class="tabs" role="tablist" style="margin-bottom:12px"><button class="tab" role="tab" data-mtab="work" aria-selected="${t==="work"}">عملي${wl?` <span class="pill crit">${wl}</span>`:""}</button>${canSeeTeam()?`<button class="tab" role="tab" data-mtab="team" aria-selected="${t==="team"}">الفريق</button>`:""}<button class="tab" role="tab" data-mtab="closed" aria-selected="${t==="closed"}">المقفلة</button>${viewAllowed("filing")?`<button class="tab" role="tab" data-mtab="filing" aria-selected="${t==="filing"}">رفع الدعاوى${filingCases().length?` (${filingCases().length})`:""}</button>`:""}</div>`; }
 function vMemos(){
   const UI = S.memoUI = S.memoUI || {f:"open"}; const all = memosAll(); const st = memoStats(all); const T = todayKey();
   if (UI.tab==="tasks" || UI.tab==="memos" || (UI.tab==="team" && !canSeeTeam())) UI.tab = "work";   // old links to the two lists open «عملي»
   if (UI.tab==="tasks") return header("المذكرات والمهام", "ما على المكتب أن يكتبه ويقدّمه، وما على كل عضو أن ينجزه") + memoTabs() + vTasks();
+  if (UI.tab==="closed") return header("المذكرات والمهام", "ما أُقفل: المذكرات المقدَّمة والملغاة والمهام المنجزة، الأحدث أولاً") + memoTabs() + vClosed();
   if (UI.tab==="filing" && viewAllowed("filing")) return vFiling();
   if ((UI.tab||"work")==="work") return header("المذكرات والمهام", "ما عليك اليوم وهذا الأسبوع — المهام والمذكرات معاً") + memoTabs() + vWork();
   if (UI.tab==="team" && canSeeTeam()) return header("المذكرات والمهام", "توزيع العمل على الفريق ومتابعته") + memoTabs() + vTeam();
@@ -5017,7 +5021,7 @@ const pct = (x) => x==null ? "—" : Math.round(x*100)+"%";
 // what every row of the page shares, computed once per render
 const kpiContext = () => ({bills: can("billing.view") ? billingItems().filter(b=>b.src!=="legacy") : [], events: allEvents().filter(e => isFuture(e.start) && daysUntil(e.start) <= 7 && !roleClass(e.role)), comms: commsAll(), time: timeAll()});
 function vKpi(){
-  const UI = S.kpiUI = S.kpiUI || {}; const P = kpiPeriod(); const all = allCases(); const memos = memosAll(); const T = todayKey();
+  const UI = S.kpiUI = S.kpiUI || {}; const P = kpiPeriod(); const all = allCases().filter(c => !execParentOf(c)); const memos = memosAll(); const T = todayKey();
   const team = staffMembers().filter(m => m.active!==false && m.role!=="accountant" && m.role!=="secretary").map(m => m.uid);
   const lawyers = [...new Set([...all.flatMap(caseLawyers), ...team])].sort((a,b)=> (a==="_owner")-(b==="_owner") || lawyerLabel(a).localeCompare(lawyerLabel(b)));
   const who = UI.lawyer && lawyers.includes(UI.lawyer) ? UI.lawyer : "all";
@@ -5313,7 +5317,7 @@ function bindConflict(){
 const INTAKE_ITEMS = [
   ["conflict", "فحص تعارض المصالح", c => c.conflict?.result ? (c.conflict.result==="blocked" ? "bad" : "ok") : null, c => `<button class="btn sm" type="button" data-cfcase="${esc(c.id)}">${c.conflict?"إعادة الفحص":"افحص الآن"}</button>`],
   ["poa", "الوكالة: رقمها وتاريخ انتهائها", c => c.poa?.no ? (c.poa.expires && c.poa.expires < todayKey() ? "bad" : "ok") : null, c => `<button class="btn sm" type="button" data-poa="${esc(c.id)}">${c.poa?.no?"تعديل":"تسجيل الوكالة"}</button>`],
-  ["fees", "عقد الأتعاب بالمعاملة أو العقد السنوي", c => c.fees?.items?.length || c.engagementId || c.feesNA ? "ok" : null, c => can("billing.view") ? `<button class="btn sm" type="button" data-tab="fees">الأتعاب</button>` : `<span class="sub">يحرّره مالك المكتب</span>`],
+  ["fees", "عقد الأتعاب بالمعاملة أو العقد السنوي", c => c.fees?.items?.length || c.engagementId || c.feesNA || execNoFee(c) ? "ok" : null, c => can("billing.view") ? `<button class="btn sm" type="button" data-tab="fees">الأتعاب</button>` : `<span class="sub">يحرّره مالك المكتب</span>`],
   ["identity", "هوية الموكل وجواله", c => c.clientIdNo && c.clientPhone ? "ok" : (c.clientIdNo || c.clientPhone ? "partial" : null), c => `<button class="btn sm" type="button" data-editcase>تعديل البيانات</button>`],
   ["docs", "المستندات المطلوبة من الموكل", c => (c.docsNeeded||[]).length ? (c.docsNeeded.every(d=>d.done) ? "ok" : "partial") : null, c => `<button class="btn sm" type="button" data-docsneeded="${esc(c.id)}">${(c.docsNeeded||[]).length?"تحديث القائمة":"تحديد المستندات"}</button>`],
   ["promise", "التقدير الأولي للقضية", c => c.promise ? "ok" : null, c => `<span class="sub">من لوحة «التقدير الأولي» في هذه الصفحة</span>`],
@@ -7240,7 +7244,7 @@ async function xApply(c0, F, R){
   const patch = {}, changes = {};
   for (const [k, {v, m}] of Object.entries(F)) {
     if (k === "fees" && !can("billing.edit")) continue;
-    if (k === "fees" && (c.engagementId || c.feesNA)) continue;
+    if (k === "fees" && (c.engagementId || c.feesNA || execNoFee(c))) continue;
     if (xEmpty(c, k)) { patch[k] = v; changes[X_LBL[k]] = ["—", xShow(k, v)]; src[k] = {...m, val:xShow(k, v)}; delete diffs[k]; }
     else if (k !== "fees" && !xSame(k, c[k], v) && !ignored.has(k+":"+xShow(k, v))) diffs[k] = {...m, val:v, show:xShow(k, v), was:xShow(k, c[k])};
     else if (k !== "fees") delete diffs[k]; }
@@ -8551,9 +8555,9 @@ function trackTable(list, k = S.trackF){
   const short = T.no.replace(/ \(إن وُجد\)$/, "");
   return `<table><thead><tr><th>${esc(short)}</th><th>الملف</th><th class="hide-sm">${esc(T.forum)} / الموكل</th><th>${ex?"السند / المحصّل":"الموعد القادم"}</th><th class="hide-sm">المرحلة</th></tr></thead><tbody>${list.map(c => { const nx = ex ? null : trackNext(c);
     return `<tr class="clickable" data-case="${esc(c.id)}"><td class="mono">${esc(c.caseNo||"—")}</td>
-    <td><div class="ttl">${esc(c.title)}</div><div class="sub">${esc([c.caseType&&!["غير واضح","عمل غير قضائي","تنفيذ","تراضي/صلح"].includes(c.caseType)?c.caseType:null,c.subject].filter(Boolean).join(" · "))}</div></td>
+    <td><div class="ttl">${esc(c.title)}</div><div class="sub">${esc([c.caseType&&!["غير واضح","عمل غير قضائي","تنفيذ","تراضي/صلح"].includes(c.caseType)?c.caseType:null,c.subject].filter(Boolean).join(" · "))}</div>${execKidsLine(c)}</td>
     <td class="hide-sm"><div>${esc(c.court||"—")}</div><div class="sub">${esc(c.client||"")}</div></td>
-    <td>${ex ? (c.execAmount!=null ? `<div class="num">${sar(c.execAmount)}</div><div class="sub num">محصّل ${sar(c.execCollected||0)}</div>` : `<span class="muted small">—</span>`)
+    <td>${ex && execKidsOf(c).length ? xmSums(c) : ex ? (c.execAmount!=null ? `<div class="num">${sar(c.execAmount)}</div><div class="sub num">محصّل ${sar(c.execCollected||0)}</div>` : `<span class="muted small">—</span>`)
       : nx ? `<div class="num">${fmtD(nx)}</div>${daysPill(nx)}` : `<span class="muted small">لا يوجد</span>`}</td>
     <td class="hide-sm"><div>${esc(c.stage||"—")}</div><span class="pill ${stCls(c.status)}">${esc(trackStatusLabel(c))}</span></td></tr>`; }).join("")}</tbody></table>`;
 }
@@ -8577,16 +8581,16 @@ function tsecOpen(k){ const st = (S.tsecOpen||{})[k]; return st===undefined ? k!
 try { S.tsecOpen = JSON.parse(localStorage.getItem("dq.tsec")||"{}") || {}; } catch { S.tsecOpen = {}; }
 function trackSections(list){
   const keep = S.filter; if (S.filter!=="mine") S.filter = "all"; const every = filteredCases(); S.filter = keep;
-  const done = every.filter(c => caseFinished(c)).sort((a,b)=>(caseLastDate(b)||"").localeCompare(caseLastDate(a)||""));
+  const done = every.filter(c => caseFinished(c) && !execKidsOpen(c).length).sort((a,b)=>(caseLastDate(b)||"").localeCompare(caseLastDate(a)||""));
   // execution requests are not open cases: their own section, whatever status button is chosen (closed ones go to «المنتهية»)
   const live = list.filter(c => !caseFinished(c) && trackOf(c)!=="exec");
-  const execL = every.filter(c => !caseFinished(c) && trackOf(c)==="exec");
+  const execL = every.filter(c => (!caseFinished(c) && trackOf(c)==="exec") || (caseFinished(c) && execKidsOpen(c).length));
   const sec = (k, title, n, sub, body) => `<details class="tsec" data-tsec="${k}" ${tsecOpen(k)?"open":""}><summary><span class="tsec-t">${esc(title)}</span><span class="pill num">${n}</span><span class="sub tsec-s">${esc(sub)}</span><span class="chev">${icon("chev")}</span></summary>${body}</details>`;
   const execOnly = S.filter==="execution", closedOnly = S.filter==="closed";
   const out = (closedOnly ? [] : [...TRACKS.filter(t => t.k!=="exec" && !execOnly), TRACK.exec]).map(t => { const L = t.k==="exec" ? execL : live.filter(c => trackOf(c)===t.k); if (!L.length) return "";
     return sec(t.k, t.l, L.length, t.hint, `<div class="table-wrap">${t.k==="courts" ? caseTable(L) : trackTable(L, t.k)}</div>`); }).join("");
   const doneBody = done.length ? `<div class="table-wrap"><table><thead><tr><th>الرقم</th><th>الملف</th><th class="hide-sm">المسار / الجهة</th><th>آخر جلسة</th><th class="hide-sm">لماذا هي هنا</th></tr></thead><tbody>${done.map(c => { const why = caseFinished(c); const ld = caseLastDate(c);
-      return `<tr class="clickable" data-case="${esc(c.id)}"><td class="mono">${esc(c.caseNo||"—")}</td><td><div class="ttl">${esc(c.title)}</div><div class="sub">${esc(c.client||"")}</div></td>
+      return `<tr class="clickable" data-case="${esc(c.id)}"><td class="mono">${esc(c.caseNo||"—")}</td><td><div class="ttl">${esc(c.title)}</div><div class="sub">${esc(c.client||"")}</div>${execKidsLine(c)}</td>
       <td class="hide-sm"><div>${esc(trackLabel(c))}</div><div class="sub">${esc(c.court||"")}</div></td><td class="num">${ld?fmtD(ld):`<span class="muted small">لا جلسات</span>`}</td>
       <td class="hide-sm">${why==="closed"?`<span class="pill closed">منتهية</span>`:`<span class="pill archive">بلا جلسة منذ سنة</span><div class="sub">${esc(STATUS[c.status]||"")} في الديوان</div>`}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">لا قضايا منتهية.</div>`;
   if (execOnly) return out || `<div class="panel empty">لا طلبات تنفيذ قائمة.</div>`;
@@ -10061,10 +10065,20 @@ const vipDay = (d) => d ? `${fmtD(d)} — ${String(hijriNum(d)).replace(/\s*هـ
 const vipDay2 = (d) => d ? `${esc(fmtD(d))}<br>${esc(String(hijriNum(d)).replace(/\s*هـ?$/, ""))}هـ` : "";
 function vipHjHint(dr){ dr.querySelectorAll('input[type="date"][name="sdate"]').forEach(inp => { const h = document.createElement("div"); h.className = "sub"; h.dataset.viphj = "1"; const put = () => { h.textContent = inp.value ? "يوافق: " + String(hijriNum(inp.value)).replace(/\s*هـ?$/, "") + "هـ" : ""; }; inp.closest("label").appendChild(h); inp.addEventListener("input", put); put(); }); }
 // (02/12، «التوكيل في القضية يأتي في الجلسة الأولى فقط لا تكرره مع كل جلسة») التوكيل مرة واحدة لكل متهم: يُؤشَّر في جلسته الأولى، ولا يظهر في غيرها
-const vipPoa = (v, pid) => (v.sessions || []).some(s => ((s.per || {})[pid] || {}).poa);
 const VIP_CHECKS = [["poa", "التوكيل في جلسة علنية"], ["visit", "مقابلة السجين"], ["print", "البصمة"], ["attend", "مشهد حضور الجلسة"]];
 const VIP_AMOUNTS = [3000, 1500];
 const vipPer = (x, pid) => (x.per || {})[pid] || {};
+// (16/12، عبدالله: «اول جلسة تحدد هل المبلغ المستحق في الجلسة هو ٣٠٠٠ او ١٥٠٠ ريال والجلسات التالية تتبع الجلسة الأولى… عند كل جلسة تم حضور الجلسة
+// او لم يتم الحضور وبناء عليه لا نستحق المبلغ وتلتغي البصمة وخلافه»):
+//   per[pid].att — true «تم الحضور»، false «لم يتم الحضور»، وغير محدد يُعامل كحضور (كما كانت كل الجلسات قبل ذلك).
+//   الجلسة التي لم يتم حضورها: لا مبلغ مستحق فيها، وتشكاتها الأربع ملغاة (لا تُطلب في «ما لم يُنفَّذ» ولا في «بلا مشهد حضور»)؛ ما كان مؤشَّراً فيها
+//   يبقى محفوظاً ويعود إن عُدِّل الحضور. والتوكيل ينتقل إلى أول جلسة حُضرت.
+//   المبلغ يُحدَّد مرة واحدة في أول جلسة للمتهم، وكل جلسة بعدها تأخذه؛ ما سُجّل في جلسة لاحقة قبل ذلك يُقرأ فقط إن لم يُحدَّد مبلغ الجلسة الأولى.
+const vipAbsent = (x, pid) => vipPer(x, pid).att === false;
+const vipFirstAtt = (v, pid) => (v.sessions || []).find(s => !vipAbsent(s, pid)) || null;   // where the power of attorney belongs
+const vipPoa = (v, pid) => (v.sessions || []).some(s => !vipAbsent(s, pid) && vipPer(s, pid).poa);
+const vipBaseAmt = (v, pid) => vipPer((v.sessions || [])[0] || {}, pid).amount || null;     // the fee chosen in the accused's first hearing
+const vipAmt = (v, x, pid) => vipAbsent(x, pid) ? 0 : (vipBaseAmt(v, pid) || vipPer(x, pid).amount || null);   // what this hearing earns: 0 when not attended
 
 // ---------------------------------------------------------------- the page
 function vVip(){
@@ -10134,24 +10148,33 @@ function openVipSession(vid, sid){
 function openVipPerson(vid, pid){
   const v = vipGet(vid); const p = v?.people.find(q => q.id === pid); if (!p) return; const ss = v.sessions; const today = todayKey();
   const ro = !vipOwner();
-  const row = (x, i) => { const r = vipPer(x, pid); const nx = ss[i + 1]; const on = (k) => k === "poa" ? vipPoa(v, pid) : !!r[k];
-    return `<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(vipDay(x.date))}</b>${x.time ? ` <span class="sub">${esc(x.time)}</span>` : ""}${x.date > today ? ` <span class="role">قادمة</span>` : ""}${x.memo ? ` <span class="role deadline">فيها مذكرة</span>` : ""}${x.note ? `<div class="sub">${esc(x.note)}</div>` : ""}
-      <div class="chips" style="margin-top:6px">${VIP_CHECKS.filter(([k]) => k !== "poa" || i === 0).map(([k, l]) => `<button class="chip" type="button" data-vpk="${esc(x.id)}|${k}" aria-pressed="${on(k)}">${on(k) ? "✓ " : ""}${l}</button>`).join("")}</div>
-      <div class="chips" style="margin-top:6px"><span class="sub" style="align-self:center">المبلغ:</span>${VIP_AMOUNTS.map(a => `<button class="chip" type="button" data-vpa="${esc(x.id)}|${a}" aria-pressed="${r.amount === a}">${a.toLocaleString("en-US")}</button>`).join("")}
-        <button class="chip" type="button" data-vpk="${esc(x.id)}|paid" aria-pressed="${!!r.paid}">${r.paid ? "✓ استُلم المبلغ" : "لم يُستلم المبلغ"}</button></div>
+  const fa = vipFirstAtt(v, pid)?.id; const base = vipBaseAmt(v, pid);
+  const row = (x, i) => { const r = vipPer(x, pid); const nx = ss[i + 1]; const on = (k) => k === "poa" ? vipPoa(v, pid) : !!r[k]; const ab = r.att === false; const amt = vipAmt(v, x, pid);
+    // (16/12) attended or not: one press each, a second press clears it
+    const att = `<div class="chips" style="margin-top:6px"><span class="sub" style="align-self:center">الحضور:</span><button class="chip" type="button" data-vpt="${esc(x.id)}|1" aria-pressed="${r.att === true}">${r.att === true ? "✓ " : ""}تم الحضور</button><button class="chip" type="button" data-vpt="${esc(x.id)}|0" aria-pressed="${ab}">${ab ? "✓ " : ""}لم يتم الحضور</button></div>`;
+    // the fee: chosen in the first hearing only; every later hearing shows the first one's
+    const pick = i === 0 ? `<span class="sub" style="align-self:center">مبلغ الجلسة${ss.length > 1 ? " (تتبعه الجلسات التالية)" : ""}:</span>${VIP_AMOUNTS.map(a => `<button class="chip" type="button" data-vpa="${esc(x.id)}|${a}" aria-pressed="${r.amount === a}">${a.toLocaleString("en-US")}</button>`).join("")}`
+      : `<span class="sub" style="align-self:center">المبلغ: ${amt ? `<b>${amt.toLocaleString("en-US")} ريال</b>${base ? " (كالجلسة الأولى)" : ""}` : "يُحدَّد في الجلسة الأولى"}</span>`;
+    return `<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(vipDay(x.date))}</b>${x.time ? ` <span class="sub">${esc(x.time)}</span>` : ""}${x.date > today ? ` <span class="role">قادمة</span>` : ""}${x.memo ? ` <span class="role deadline">فيها مذكرة</span>` : ""}${ab ? ` <span class="role deadline">لم يتم الحضور</span>` : ""}${x.note ? `<div class="sub">${esc(x.note)}</div>` : ""}
+      ${att}
+      ${ab ? `<div class="sub" style="margin-top:6px">لم يتم الحضور: لا يُستحق مبلغ هذه الجلسة، والتوكيل ومقابلة السجين والبصمة ومشهد الحضور ملغاة فيها.</div>${i === 0 ? `<div class="chips" style="margin-top:6px">${pick}</div>` : ""}`
+      : `<div class="chips" style="margin-top:6px">${VIP_CHECKS.filter(([k]) => k !== "poa" || x.id === fa).map(([k, l]) => `<button class="chip" type="button" data-vpk="${esc(x.id)}|${k}" aria-pressed="${on(k)}">${on(k) ? "✓ " : ""}${l}</button>`).join("")}</div>
+      <div class="chips" style="margin-top:6px">${pick}
+        <button class="chip" type="button" data-vpk="${esc(x.id)}|paid" aria-pressed="${!!r.paid}">${r.paid ? "✓ استُلم المبلغ" : "لم يُستلم المبلغ"}</button></div>`}
       <div class="sub" style="margin-top:4px">الجلسة القادمة: ${nx ? `${esc(vipDay(nx.date))} — ${nx.memo ? "فيها مذكرة" : "بلا مذكرة"}` : "لم تُحدَّد"}</div>
       <label class="f" style="margin-top:6px">ملاحظات المتهم في هذه الجلسة<input class="inp" data-vpn="${esc(x.id)}" value="${esc(r.note || "")}" placeholder="تظهر في خانة الملاحظات في الورقة"></label></div>`; };
   const dr = openDrawer(`<header><div><span class="lbl">القضايا الكبيرة — سرية</span><h2 style="margin-top:4px">${esc(p.name)}</h2><div class="sub">${p.idNo ? `رقم الهوية: <span class="mono">${esc(p.idNo)}</span>` : "رقم الهوية غير مسجل"}${v.people.length > 1 ? ` · مع: ${esc(v.people.filter(q => q.id !== pid).map(q => q.name).join("، "))}` : ""}</div></div><button class="btn sm" data-close>إغلاق</button></header>
-    <div class="body" id="vipPersonBody" data-vid="${esc(vid)}" data-pid="${esc(pid)}">${ro ? `<p class="sub" style="margin:0 0 6px">للاطلاع فقط.</p>` : `<div style="display:flex;gap:8px;margin-bottom:6px"><button class="btn sm primary" type="button" id="vpNewSess">+ موعد جديد</button></div>`}<p class="sub" style="margin:0 0 6px">التوكيل يُسجَّل مرة واحدة، في الجلسة الأولى.</p>
+    <div class="body" id="vipPersonBody" data-vid="${esc(vid)}" data-pid="${esc(pid)}">${ro ? `<p class="sub" style="margin:0 0 6px">للاطلاع فقط.</p>` : `<div style="display:flex;gap:8px;margin-bottom:6px"><button class="btn sm primary" type="button" id="vpNewSess">+ موعد جديد</button></div>`}<p class="sub" style="margin:0 0 6px">التوكيل يُسجَّل مرة واحدة، في أول جلسة حُضرت. ومبلغ الجلسة (3,000 أو 1,500) يُحدَّد في الجلسة الأولى وتتبعه الجلسات التالية، ولا يُستحق في جلسة لم يتم حضورها.</p>
       ${ss.length ? ss.map(row).reverse().join("") : `<div class="empty">لا مواعيد بعد.</div>`}</div>`);
   const keep = () => { const y = dr.querySelector(".body")?.scrollTop || 0; openVipPerson(vid, pid); const b = document.getElementById("vipPersonBody"); if (b) b.scrollTop = y; if (S.view === "vip") render(); };
   const patch = async (sid, fn) => { const cur = vipGet(vid); const sessions = cur.sessions.map(s => s.id === sid ? {...s, per: {...(s.per || {}), [pid]: fn({...vipPer(s, pid)})}} : s); if (await vipWrite(cur, {sessions})) keep(); };
-  if (ro) { dr.querySelectorAll("[data-vpk],[data-vpa]").forEach(b => { b.disabled = true; }); dr.querySelectorAll("[data-vpn]").forEach(inp => { inp.readOnly = true; }); return; }
+  if (ro) { dr.querySelectorAll("[data-vpk],[data-vpa],[data-vpt]").forEach(b => { b.disabled = true; }); dr.querySelectorAll("[data-vpn]").forEach(inp => { inp.readOnly = true; }); return; }
   // the power of attorney: once for the accused — kept on his first hearing, and cleared from any other where it was ticked before
-  const setPoa = async () => { const cur = vipGet(vid); const was = vipPoa(cur, pid); const first = cur.sessions[0]?.id;
+  const setPoa = async () => { const cur = vipGet(vid); const was = vipPoa(cur, pid); const first = vipFirstAtt(cur, pid)?.id;
     const sessions = cur.sessions.map(s => { const had = (s.per || {})[pid]; if (!had && s.id !== first) return s; const r = {...(had || {})}; delete r.poa; if (s.id === first && !was) r.poa = true; return {...s, per: {...(s.per || {}), [pid]: r}}; });
     if (await vipWrite(cur, {sessions})) keep(); };
   dr.querySelectorAll("[data-vpk]").forEach(b => b.onclick = () => { const [sid, k] = b.dataset.vpk.split("|"); if (k === "poa") return setPoa(); patch(sid, r => ({...r, [k]: !r[k]})); });
+  dr.querySelectorAll("[data-vpt]").forEach(b => b.onclick = () => { const [sid, a] = b.dataset.vpt.split("|"); const val = a === "1"; patch(sid, r => { const o = {...r}; if (o.att === val) delete o.att; else o.att = val; return o; }); });
   dr.querySelectorAll("[data-vpa]").forEach(b => b.onclick = () => { const [sid, a] = b.dataset.vpa.split("|"); patch(sid, r => ({...r, amount: r.amount === Number(a) ? null : Number(a)})); });
   dr.querySelectorAll("[data-vpn]").forEach(inp => inp.onchange = () => patch(inp.dataset.vpn, r => ({...r, note: inp.value.trim()})));
   dr.querySelector("#vpNewSess").onclick = () => openVipSession(vid, null);
@@ -10211,7 +10234,7 @@ function vipInNewCase(dr){
 // from this browser; nothing is saved or sent anywhere.
 const vipWeek = (off) => { const d = D(todayKey()); const sun = new Date(d.getTime() - d.getDay() * 864e5 + off * 7 * 864e5); return [dkey(sun), dkey(new Date(sun.getTime() + 6 * 864e5))]; };
 const vipRows = (from, to) => { const out = [];
-  for (const v of (S.vipUI.list || []).filter(x => !x.deleted)) v.sessions.forEach((x, i) => { if (x.date >= from && x.date <= to) for (const p of v.people) out.push({v, x, p, r: vipPer(x, p.id), nx: v.sessions[i + 1] || null, first: i === 0, poa: vipPoa(v, p.id)}); });
+  for (const v of (S.vipUI.list || []).filter(x => !x.deleted)) v.sessions.forEach((x, i) => { if (x.date >= from && x.date <= to) for (const p of v.people) out.push({v, x, p, r: vipPer(x, p.id), nx: v.sessions[i + 1] || null, first: vipFirstAtt(v, p.id)?.id === x.id, poa: vipPoa(v, p.id), absent: vipAbsent(x, p.id), amt: vipAmt(v, x, p.id)}); });
   return out.sort((a, b) => (a.x.date + a.x.time + a.p.name).localeCompare(b.x.date + b.x.time + b.p.name)); };
 async function vipPaperArt(){   // the letterhead page as one picture, with its margins (in mm); null when the office has no paper set
   try { const P = await pdfPaper(); if (!P?.art?.length) return null; const cv = document.createElement("canvas"); cv.width = P.w; cv.height = P.h; const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, P.w, P.h);
@@ -10223,7 +10246,7 @@ async function vipPaperArt(){   // the letterhead page as one picture, with its 
 // «follow» — every accused in every hearing of the period, with room for notes; «todo» — only what was not done in the hearings already
 // held in the period (a check not ticked, a fee not received), named in words, with room for notes.
 const vipRange = () => { const U = S.vipUI; if (!U.from || !U.to) { const [a, b] = vipWeek(0); U.from = a; U.to = b; } return U.from <= U.to ? [U.from, U.to] : [U.to, U.from]; };
-const vipTodoOf = (q) => [...VIP_CHECKS.filter(([k]) => k === "poa" ? (q.first && !q.poa) : !q.r[k]).map(([, l]) => l), ...(q.r.paid ? [] : [`المبلغ لم يُستلم${q.r.amount ? " (" + q.r.amount.toLocaleString("en-US") + ")" : ""}`])];
+const vipTodoOf = (q) => q.absent ? [] : [...VIP_CHECKS.filter(([k]) => k === "poa" ? (q.first && !q.poa) : !q.r[k]).map(([, l]) => l), ...(q.r.paid ? [] : [`المبلغ لم يُستلم${q.amt ? " (" + q.amt.toLocaleString("en-US") + ")" : ""}`])];   // a hearing not attended asks for nothing
 function vipSheetHtml(kind, from, to, art){
   const todo = kind === "todo"; let rows = vipRows(from, to); if (todo) rows = rows.filter(q => q.x.date <= todayKey() && vipTodoOf(q).length);
   const box = (on) => `<span class="bx">${on ? "✓" : ""}</span>`; const navy = "#" + (DOCF.head || "151547"); const o = OFC(); const hj = (d) => String(hijriNum(d)).replace(/\s*هـ?$/, "");
@@ -10232,10 +10255,12 @@ function vipSheetHtml(kind, from, to, art){
   const body = rows.map((q, i) => todo
     ? `<tr><td>${i + 1}</td>${who(q)}<td class="td">${vipTodoOf(q).map(t => `${box(false)} ${esc(t)}`).join("<br>")}</td><td class="nt">${esc(q.r.note || "")}</td></tr>`
     // (02/12، «خمسة سطور تحت اسم الشخص لكتابة الملاحظات») each accused: his row, and under it five ruled lines for notes; the two stay on one page
-    : `<tbody class="pp"><tr><td>${i + 1}</td>${who(q)}${VIP_CHECKS.map(([k]) => `<td>${k === "poa" ? (q.first ? box(q.poa) : "—") : box(q.r[k])}</td>`).join("")}<td>${q.r.amount ? q.r.amount.toLocaleString("en-US") : "3000 ☐<br>1500 ☐"}<br>${box(q.r.paid)} استُلم</td><td>${q.nx ? `${vipDay2(q.nx.date)}<br>${q.nx.memo ? "فيها مذكرة" : "بلا مذكرة"}` : ""}</td></tr>
-       <tr><td class="nl" colspan="9"><div class="ln"><b>ملاحظات:</b> ${esc(q.r.note || "")}</div><div class="ln"></div><div class="ln"></div><div class="ln"></div><div class="ln"></div></td></tr></tbody>`).join("");
+    // (16/12) the attendance column; a hearing not attended: its four checks cancelled and no fee due
+    : `<tbody class="pp"><tr><td>${i + 1}</td>${who(q)}${q.absent ? `<td><b>لم يتم</b></td><td colspan="4">ملغاة — لم يتم الحضور</td><td>لا يُستحق</td>`
+      : `<td>${q.r.att === true ? `${box(true)} تم` : `${box(false)} تم<br><span style="white-space:nowrap">${box(false)} لم يتم</span>`}</td>${VIP_CHECKS.map(([k]) => `<td>${k === "poa" ? (q.first ? box(q.poa) : "—") : box(q.r[k])}</td>`).join("")}<td>${q.amt ? q.amt.toLocaleString("en-US") : "3000 ☐<br>1500 ☐"}<br>${box(q.r.paid)} استُلم</td>`}<td>${q.nx ? `${vipDay2(q.nx.date)}<br>${q.nx.memo ? "فيها مذكرة" : "بلا مذكرة"}` : ""}</td></tr>
+       <tr><td class="nl" colspan="10"><div class="ln"><b>ملاحظات:</b> ${esc(q.r.note || "")}</div><div class="ln"></div><div class="ln"></div><div class="ln"></div><div class="ln"></div></td></tr></tbody>`).join("");
   const head = todo ? `<th style="width:5%">م</th><th style="width:27%">اسم المتهم ورقم هويته</th><th style="width:13%">الجلسة</th><th style="width:27%">ما لم يُنفَّذ</th><th>ملاحظات</th>`
-    : `<th>م</th><th style="width:27%">اسم المتهم ورقم هويته</th><th>الجلسة</th>${VIP_CHECKS.map(([k, l]) => `<th>${l}${k === "poa" ? "<br>(الجلسة الأولى)" : ""}</th>`).join("")}<th>المبلغ</th><th>الجلسة القادمة والمذكرة</th>`;
+    : `<th>م</th><th style="width:27%">اسم المتهم ورقم هويته</th><th>الجلسة</th><th>الحضور</th>${VIP_CHECKS.map(([k, l]) => `<th>${l}${k === "poa" ? "<br>(أول جلسة حُضرت)" : ""}</th>`).join("")}<th>المبلغ</th><th>الجلسة القادمة والمذكرة</th>`;
   const m = art || {top: 18, right: 14, bottom: 16, left: 14};
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${todo ? "ما لم يُنفَّذ" : "متابعة الجلسات"} — القضايا الكبيرة</title><style>
     @page{size:A4 portrait;margin:0} html,body{margin:0;padding:0} body{font:12.5px/1.5 ${font};color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -10252,7 +10277,7 @@ function vipSheetHtml(kind, from, to, art){
     ${art ? "" : `<div style="text-align:center;font-weight:700;color:${navy};font-size:15px;margin-bottom:6px">${esc(o.name || "")}</div>`}
     <h1>${todo ? "القضايا الكبيرة — ما لم يُنفَّذ" : "متابعة جلسات القضايا الكبيرة"}</h1><div class="sub">من ${esc(fmtD(from))} إلى ${esc(fmtD(to))} — ${esc(hj(from))}هـ إلى ${esc(hj(to))}هـ — سري</div>
     <table class="t"><thead><tr>${head}</tr></thead>
-    ${todo ? `<tbody>${body || `<tr><td colspan="5">لا شيء غير منفَّذ في هذه المدة.</td></tr>`}</tbody>` : (body || `<tbody><tr><td colspan="9">لا جلسات في هذه المدة.</td></tr></tbody>`)}</table>
+    ${todo ? `<tbody>${body || `<tr><td colspan="5">لا شيء غير منفَّذ في هذه المدة.</td></tr>`}</tbody>` : (body || `<tbody><tr><td colspan="10">لا جلسات في هذه المدة.</td></tr></tbody>`)}</table>
     <div class="sign">${esc((typeof reportSign === "function" ? reportSign() : "") || "")}</div>
     </td></tr></tbody></table></body></html>`;
 }
@@ -10262,12 +10287,12 @@ async function vipPrintSheet(kind){
   f.srcdoc = vipSheetHtml(kind, from, to, art); f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { toast("تعذّرت الطباعة من هذا المتصفح"); } }; document.body.appendChild(f);
 }
 const vipMonthOf = () => S.vipUI.month || todayKey().slice(0, 7);
-const vipNoAttend = (ym) => vipRows(ym + "-01", ym + "-31").filter(q => q.x.date <= todayKey() && !q.r.attend);
-const vipUnpaid = () => vipRows("0000-00-00", todayKey()).filter(q => !q.r.paid);   // every hearing held so far whose fee was not received
+const vipNoAttend = (ym) => vipRows(ym + "-01", ym + "-31").filter(q => q.x.date <= todayKey() && !q.absent && !q.r.attend);
+const vipUnpaid = () => vipRows("0000-00-00", todayKey()).filter(q => !q.absent && !q.r.paid);   // every hearing held so far and attended whose fee was not received
 function vipToolsHtml(){
   const ym = vipMonthOf(); const miss = vipNoAttend(ym); 
-  const un = vipUnpaid(); const sum = un.reduce((a, q) => a + (q.r.amount || 0), 0); const unset = un.filter(q => !q.r.amount).length;
-  const line = (q, k, label) => `<div class="ev" style="grid-template-columns:1fr auto"><div><b>${esc(q.p.name)}</b> <span class="sub">— جلسة ${esc(vipDay(q.x.date))}${k === "paid" ? ` — ${q.r.amount ? q.r.amount.toLocaleString("en-US") + " ريال" : "لم يُحدَّد المبلغ"}` : ""}</span></div><div style="display:flex;gap:6px"><button class="btn sm ghost" type="button" data-vipperson="${esc(q.v.id)}|${esc(q.p.id)}">صفحته</button>${vipOwner() ? `<button class="btn sm" type="button" data-viplist="${esc(q.v.id)}|${esc(q.x.id)}|${esc(q.p.id)}|${k}">${label}</button>` : ""}</div></div>`;
+  const un = vipUnpaid(); const sum = un.reduce((a, q) => a + (q.amt || 0), 0); const unset = un.filter(q => !q.amt).length;
+  const line = (q, k, label) => `<div class="ev" style="grid-template-columns:1fr auto"><div><b>${esc(q.p.name)}</b> <span class="sub">— جلسة ${esc(vipDay(q.x.date))}${k === "paid" ? ` — ${q.amt ? q.amt.toLocaleString("en-US") + " ريال" : "لم يُحدَّد المبلغ"}` : ""}</span></div><div style="display:flex;gap:6px"><button class="btn sm ghost" type="button" data-vipperson="${esc(q.v.id)}|${esc(q.p.id)}">صفحته</button>${vipOwner() ? `<button class="btn sm" type="button" data-viplist="${esc(q.v.id)}|${esc(q.x.id)}|${esc(q.p.id)}|${k}">${label}</button>` : ""}</div></div>`;
   const [rf, rt] = vipRange(); const inR = vipRows(rf, rt); const nS = new Set(inR.map(q => q.v.id + q.x.id)).size; const nT = inR.filter(q => q.x.date <= todayKey() && vipTodoOf(q).length).length;
   const mo = (k) => { const t = D(todayKey()); const a = new Date(t.getFullYear(), t.getMonth() + k, 1), b = new Date(t.getFullYear(), t.getMonth() + k + 1, 0); return [dkey(a), dkey(b)]; };
   const quick = [["هذا الأسبوع", vipWeek(0)], ["الأسبوع القادم", vipWeek(1)], ["الأسبوع الماضي", vipWeek(-1)], ["هذا الشهر", mo(0)], ["الشهر الماضي", mo(-1)]];
@@ -10276,10 +10301,10 @@ function vipToolsHtml(){
       <div class="row" style="align-items:end;max-width:460px"><label class="f">من<input class="inp" type="date" id="vipFrom" value="${esc(rf)}"></label><label class="f">إلى<input class="inp" type="date" id="vipTo" value="${esc(rt)}"></label></div>
       <p class="sub" style="margin:8px 0">من ${esc(vipDay(rf))} إلى ${esc(vipDay(rt))}.<br>في هذه المدة: ${nS} جلسة، و${nT} سطراً فيه ما لم يُنفَّذ.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" id="vipPrint">${icon("report")}اطبع ورقة المتابعة</button><button class="btn" type="button" id="vipPrintTodo">${icon("report")}اطبع ورقة ما لم يُنفَّذ</button></div></section>
-    <section class="panel" id="vipMiss"><header><h2>جلسات بلا مشهد حضور${miss.length ? ` (${miss.length})` : ""}</h2><span class="sub">ما انعقد في الشهر ولم يُؤشَّر للمتهم «مشهد حضور الجلسة»</span></header>
+    <section class="panel" id="vipMiss"><header><h2>جلسات بلا مشهد حضور${miss.length ? ` (${miss.length})` : ""}</h2><span class="sub">ما انعقد في الشهر وحُضر ولم يُؤشَّر للمتهم «مشهد حضور الجلسة»</span></header>
       <label class="f" style="max-width:220px">الشهر<input class="inp" type="month" id="vipMonth" value="${esc(ym)}"></label>
       ${miss.length ? `<div class="tasks" style="margin-top:8px">${miss.map(q => line(q, "attend", "أُخذ المشهد")).join("")}</div>` : `<div class="empty" style="margin-top:8px">كل جلسات هذا الشهر المنعقدة أُخذ مشهد حضورها.</div>`}</section>
-    <section class="panel" id="vipUnpaid"><header><h2>مبالغ غير مستلمة${un.length ? ` (${un.length})` : ""}</h2><span class="sub">كل جلسة انعقدت ولم يُؤشَّر للمتهم «استُلم المبلغ»</span></header>
+    <section class="panel" id="vipUnpaid"><header><h2>مبالغ غير مستلمة${un.length ? ` (${un.length})` : ""}</h2><span class="sub">كل جلسة انعقدت وحُضرت ولم يُؤشَّر للمتهم «استُلم المبلغ» (ما لم يتم حضوره لا يُستحق)</span></header>
       ${un.length ? `<p style="margin:0 0 8px"><b>المجموع: ${sum.toLocaleString("en-US")} ريال</b>${unset ? ` <span class="sub">— و${unset} بلا مبلغ محدد (حدّده من صفحة المتهم)</span>` : ""}</p><div class="tasks">${un.map(q => line(q, "paid", "استُلم")).join("")}</div>` : `<div class="empty">لا مبالغ غير مستلمة.</div>`}</section>`;
 }
 function bindVipSheets(){
@@ -10399,6 +10424,134 @@ function aiKeyHomeNote(){
   return (K.bad || K.st.state === "rejected" || K.st.state === "none") ? `<div class="notice warn" style="margin-bottom:10px"><b>المساعد متوقف:</b> ${K.st.state === "none" ? "لا مفتاح محفوظ" : "المفتاح مرفوض (منتهٍ أو محذوف)"}. <button class="btn sm" type="button" data-nav="staff">استبدل المفتاح</button></div>` : "";
 }
 
+// ---------- «المقفلة» (15/12, Abdullah: «المذكرات والمهام التي يتم إقفالها لا تظهر في خانة المذكرات، احتاج تكون قائمة عندي علشان ارجع لما تم إقفاله»)
+// A read-back list inside «المذكرات والمهام»: the tasks done and the memos filed or cancelled, newest first. Nothing is written or
+// removed here; a task can still be reopened by unticking it, as everywhere else. The confidential register is not in S.cases, so its
+// work never appears here.
+const closedAt = (i) => String((i.k==="task" ? i.x.doneAt : (i.x.status==="filed" ? i.x.filedAt : i.x.cancelledAt)) || i.x.updatedAt || "").slice(0,10);
+function closedItems(uid){
+  const live = (id) => { if (!id) return true; const c = S.cases.get(id); return !!c && !c.deleted; };
+  const who = (x) => !uid || (uid===S.uid ? (x.status ? memoMine(x) : taskMine(x)) : x.assignee===uid);
+  return [...tasksAll().filter(t => t.done && live(t.caseId) && who(t)).map(t => ({k:"task", x:t})),
+          ...memosAll().filter(m => !memoOpen(m) && who(m)).map(m => ({k:"memo", x:m}))]
+    .map(i => ({...i, at: closedAt(i)})).sort((a,b) => b.at.localeCompare(a.at));
+}
+function closedMatch(i, q){
+  if (!q) return true; const c = i.x.caseId ? S.cases.get(i.x.caseId) : null; const n = (t) => normName(String(t||""));
+  const hay = [i.k==="task" ? i.x.title : memoKind(i.x.kind).t, i.x.note, i.x.notes, i.x.client, c?.title, c?.caseNo, i.x.assignee ? memberName(i.x.assignee) : ""].map(n).join(" ");
+  return n(q).split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
+function vClosed(){
+  const UI = S.closedUI = S.closedUI || {f:"all", who:"", q:"", n:60};
+  const team = canSeeTeam(); const who = team ? (UI.who==="me" ? S.uid : UI.who || "") : S.uid;
+  const all = closedItems(who).filter(i => closedMatch(i, UI.q));
+  const FL = [["all","الكل",()=>true],["filed","مذكرات قُدّمت",i=>i.k==="memo"&&i.x.status==="filed"],["cancelled","مذكرات ملغاة",i=>i.k==="memo"&&i.x.status==="cancelled"],["done","مهام منجزة",i=>i.k==="task"]];
+  const f = FL.find(x => x[0]===UI.f) || FL[0]; const list = all.filter(f[2]); const shown = list.slice(0, UI.n||60);
+  const months = []; for (const i of shown) { const k = i.at.slice(0,7) || "—"; const g = months[months.length-1]; if (g && g.k===k) g.list.push(i); else months.push({k, list:[i]}); }
+  const mName = (k) => k==="—" ? "بلا تاريخ" : new Date(k+"-01T12:00:00").toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", {month:"long", year:"numeric"});
+  const members = team ? qaMembers() : [];
+  return `<div class="toolbar" style="margin:12px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <input class="inp" id="closedQ" type="search" placeholder="ابحث برقم القضية أو اسمها أو عنوان المهمة" value="${esc(UI.q||"")}" style="flex:1;min-width:200px">
+    ${members.length ? `<label class="sub">عمل: <select class="inp" id="closedWho" style="width:auto;display:inline-block"><option value="" ${!UI.who?"selected":""}>كل الفريق</option><option value="me" ${UI.who==="me"?"selected":""}>أنا</option>${members.filter(m=>m.uid!==S.uid).map(m=>`<option value="${esc(m.uid)}" ${m.uid===UI.who?"selected":""}>${esc(m.name)}</option>`).join("")}</select></label>` : ""}</div>
+  <div class="chips" style="margin-bottom:12px">${FL.map(([k,l,fn]) => `<button class="chip" data-clf="${k}" aria-pressed="${f[0]===k}">${l} <span class="num muted">${all.filter(fn).length}</span></button>`).join("")}</div>
+  ${shown.length ? months.map(g => `<section class="panel work-b"><header><h2>${esc(mName(g.k))} <span class="pill">${g.list.length}</span></h2></header>
+    ${g.list.map(i => i.k==="task" ? `<div class="tasks">${taskRow(i.x)}</div>` : memoRow(i.x)).join("")}</section>`).join("")
+    + (list.length > shown.length ? `<div style="text-align:center;margin:12px 0"><button class="btn" id="closedMore">عرض المزيد (${list.length - shown.length})</button></div>` : "")
+    : `<div class="empty">${UI.q ? "لا نتيجة لهذا البحث بين المقفلة." : "لا مذكرات ولا مهام مقفلة بعد."}</div>`}`;
+}
+function bindClosed(){
+  const q = $("closedQ"); if (q) { let tm; q.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { S.closedUI = {...(S.closedUI||{}), q:q.value, n:60}; render(); const q2 = $("closedQ"); if (q2) { q2.focus(); q2.setSelectionRange(q2.value.length, q2.value.length); } }, 300); }; }
+  const w = $("closedWho"); if (w) w.onchange = () => { S.closedUI = {...(S.closedUI||{}), who:w.value, n:60}; render(); };
+  document.querySelectorAll("[data-clf]").forEach(b => b.onclick = () => { S.closedUI = {...(S.closedUI||{}), f:b.dataset.clf, n:60}; render(); });
+  const m = $("closedMore"); if (m) m.onclick = () => { S.closedUI = {...(S.closedUI||{}), n:(S.closedUI?.n||60) + 60}; render(); };
+}
+
+// ---- (13/12) an execution request belongs to its original case (عبدالله: «طلب التنفيذ ليس طلباً جديداً يستحق أتعاب محاماة، أبي دمج
+// طلبات تنفيذ الأحكام مع القضايا الخاصة بها»). Nothing is written or merged in the data: a request whose original case is known is shown
+// under that case — not as a file of its own in «القضايا», not asking for a fee agreement, not counted as a case in the indicators.
+// The original case: the one the office chose (c.execOf; "none" = it has none), else the file it was opened from (c.parentId), else the
+// cases linked to it (c.related, as Najiz's sync links a request to the case between the same parties), going through the requests it
+// is linked to (a second request linked to the first); of several, the one with the latest activity — and the office can change it.
+const XM = {map: null};
+const xmIsExec = (o) => trackOf(o)==="exec";
+const xmCaseOk = (o) => o && !o.deleted && (!o.kind || o.kind==="case") && !xmIsExec(o) && isCase(o);
+function xmCands(c){
+  const out = new Map(), seen = new Set([c.id]); let ring = [c];
+  for (let depth = 0; depth < 4 && ring.length; depth++) {
+    const next = [];
+    for (const x of ring) for (const r of [x.parentId, ...(x.related||[])].filter(Boolean)) {
+      if (seen.has(r)) continue; seen.add(r); const o = S.cases.get(r); if (!o || o.deleted) continue;
+      if (xmCaseOk(o)) { if (!out.has(o.id)) out.set(o.id, depth); } else if (xmIsExec(o)) next.push(o);
+    }
+    if (out.size) break;   // the nearest cases only: a request linked to a case directly is not also put under its neighbours' cases
+    ring = next;
+  }
+  return [...out.keys()].map(id => S.cases.get(id));
+}
+function xmPick(c){
+  if (!xmIsExec(c)) return null;
+  if (c.execOf === "none") return null;
+  if (c.execOf) { const o = S.cases.get(c.execOf); return xmCaseOk(o) ? o : null; }
+  const P = c.parentId ? S.cases.get(c.parentId) : null; if (xmCaseOk(P)) return P;
+  const L = xmCands(c); if (!L.length) return null;
+  return L.sort((a,b) => (caseLastDate(b)||b.closedAt||"").localeCompare(caseLastDate(a)||a.closedAt||"") || String(b.id).localeCompare(String(a.id)))[0];
+}
+function xmBuild(){
+  if (XM.map) return XM.map;
+  const par = new Map(), kids = new Map();
+  for (const c of S.cases.values()) { if (c.deleted || !xmIsExec(c)) continue; const p = xmPick(c); if (!p) continue; par.set(c.id, p.id); if (!kids.has(p.id)) kids.set(p.id, []); kids.get(p.id).push(c); }
+  for (const L of kids.values()) L.sort((a,b) => (a.exec?.submittedAt||a.createdAt||"").localeCompare(b.exec?.submittedAt||b.createdAt||""));
+  XM.map = {par, kids}; queueMicrotask(() => { XM.map = null; });
+  return XM.map;
+}
+// the original case of a request, if the one looking can see it (a member who can't sees the request on its own, as before)
+function execParentOf(c){ if (!c || !xmIsExec(c)) return null; const id = xmBuild().par.get(c.id); const p = id ? S.cases.get(id) : null; return p && visibleCase(p) ? p : null; }
+const execKidsOf = (c) => c ? (xmBuild().kids.get(c.id) || []).filter(k => !k.deleted && visibleCase(k)) : [];
+const execKidsOpen = (c) => execKidsOf(c).filter(k => k.status!=="closed");
+const xmNo = (k) => k.caseNo || k.execNo || "بلا رقم";
+// one line under the case in the lists: its requests and where each stands
+function execKidsLine(c){
+  const L = execKidsOf(c); if (!L.length) return "";
+  return `<div class="sub xm-line">طلبات التنفيذ (${L.length}): ${L.map(k => `<span class="mono">${esc(xmNo(k))}</span> <span class="pill ${stCls(k.status)}" style="font-size:.72rem;padding:1px 7px">${esc(k.status==="closed" ? "منتهي" : (k.stage || trackStatusLabel(k)))}</span>`).join(" · ")}</div>`;
+}
+const execKidsText = (c) => execKidsOf(c).map(k => [k.caseNo, k.execNo, k.title].join(" ")).join(" ");
+// the case page: the original case at the top of a request, the requests at the top of a case
+function execMergeHead(c){
+  if (xmIsExec(c)) {
+    const p = execParentOf(c); const cands = xmCands(c).filter(visibleCase);
+    const ed = can("cases.edit") && S.canWrite && !c.deleted;
+    const opts = new Map(cands.map(o => [o.id, o])); if (p) opts.set(p.id, p);
+    // the client's other cases too, for a request the sync did not link
+    if (ed) for (const o of allCases()) if (opts.size < 40 && xmCaseOk(o) && c.client && o.client && keyEq(ckey(o.client), ckey(c.client))) opts.set(o.id, o);
+    const pick = ed ? `<label class="sub" style="display:inline-flex;gap:6px;align-items:center;margin-inline-start:6px">القضية الأصلية:
+      <select class="inp" id="xmPick" style="width:auto;max-width:340px;padding:4px 8px">${[...opts.values()].map(o => `<option value="${esc(o.id)}" ${p && p.id===o.id ? "selected" : ""}>${esc(o.caseNo || "بلا رقم")} — ${esc(String(o.title||"").slice(0,50))}</option>`).join("")}
+      <option value="none" ${!p ? "selected" : ""}>ليس له قضية أصلية (يبقى ملفاً مستقلاً)</option></select></label>` : "";
+    const auto = p && !c.execOf && cands.length > 1 ? ` <span class="sub">(اختارها الديوان من ${cands.length} قضايا مرتبطة؛ غيّرها إن لم تكن هي)</span>` : "";
+    return p ? `<div class="notice xm-head" style="margin-top:10px">طلب تنفيذ تابع للقضية <button class="link-chip" data-case="${esc(p.id)}">${esc(p.caseNo || "بلا رقم")} ${esc(String(p.title||"").slice(0,50))}</button> — يظهر تحتها في «القضايا»، وأتعابه ضمن أتعابها.${auto}${pick}</div>`
+      : pick ? `<div class="sub xm-head" style="margin-top:10px">طلب تنفيذ مستقل: لم تُحدَّد له قضية أصلية. ${pick}</div>` : "";
+  }
+  const L = execKidsOf(c); if (!L.length) return "";
+  return `<div class="xm-head" style="margin-top:10px"><span class="lbl">طلبات التنفيذ لهذه القضية (${L.length})</span><div class="links">${L.map(k => `<button class="link-chip" data-case="${esc(k.id)}"><span class="mono">${esc(xmNo(k))}</span> · ${esc(k.status==="closed" ? "منتهي" : (k.stage || trackStatusLabel(k)))}${k.exec?.remaining ? ` · متبقٍ ${exSar(k.exec.remaining)} ريال` : ""}</button>`).join("")}</div></div>`;
+}
+function bindExecMerge(){
+  const sel = document.getElementById("xmPick"); if (!sel) return;
+  sel.addEventListener("change", async () => {
+    const c = S.cases.get(S.caseId); if (!c) return; const v = sel.value; const was = execParentOf(c);
+    const to = v==="none" ? null : S.cases.get(v);
+    const ok = await patchCase(c, {execOf: v}, v==="none" ? "جعل طلب التنفيذ مستقلاً بلا قضية أصلية" : "حدّد القضية الأصلية لطلب التنفيذ", {"القضية الأصلية": [was ? (was.caseNo || was.title) : "—", to ? (to.caseNo || to.title) : "لا يوجد"]});
+    if (ok) { toast(to ? "صار الطلب تحت القضية " + (to.caseNo || to.title) : "صار الطلب ملفاً مستقلاً"); render(); }
+  });
+}
+// the «التنفيذ» section's money column for a case with requests: what its requests ask and what was collected
+function xmSums(c){
+  const L = execKidsOf(c); const a = L.reduce((t,k) => t + (+k.execAmount || 0), 0), got = L.reduce((t,k) => t + (+k.execCollected || 0), 0);
+  return a ? `<div class="num">${sar(a)}</div><div class="sub num">محصّل ${sar(got)}</div>` : `<span class="muted small">${L.length} ${L.length===1 ? "طلب" : "طلبات"}</span>`;
+}
+document.addEventListener("click", (e) => { const b = e.target.closest?.("[data-xmfee]"); if (!b) return; S.feeEditing = b.dataset.xmfee; render(); });
+// (15/12, قرار عبدالله) no execution request asks for a fee agreement of its own: under a case its fees are the case's, and one with no
+// case («تبقى مستقلة بلا طلب أتعاب») stays a file of its own that asks for none. Fees the office records on a request still show.
+const execNoFee = (c) => !!c && xmIsExec(c) && !c.fees?.items?.length && !c.engagementId;
+
 // ---------- events
 // the home page's third column exists on wide screens only: its panels move there, and back when the window narrows
 const WIDE = window.matchMedia ? window.matchMedia("(min-width:1500px)") : null;
@@ -10406,7 +10559,7 @@ if (WIDE) { try { WIDE.addEventListener("change", () => { if (S.view==="home") r
 function homeRail(){ const r = $("homeRail"); if (!r || !WIDE?.matches) return; [...document.querySelectorAll("[data-rail]")].sort((a,b)=>a.dataset.rail-b.dataset.rail).forEach(p => r.append(p)); }
 function afterRender(){
   homeRail();
-  uiTrim(); foldPanels(); bindAccessReq(); bindAiKey(); bindVip(); bindLibrary(); bindLearn(); bindStaff(); bindBackup(); if (S.view==="sync") { bindNajizSync(); bindMoenSync(); } bindMemos(); bindKpi(); bindContracts2(); bindPortal(); bindConflict(); bindChecklists(); bindTrust(); bindTime(); bindComms(); bindTasks(); bindWork(); bindAssist(); bindNzPolicy(); bindOdLink(); bindStale(); bindRequests(); bindExtract(); bindLedger(); bindNzReqs(); bindFiling(); bindTracks(); bindCrm(); bindTrackSections(); nzEnforce();
+  uiTrim(); foldPanels(); bindExecMerge(); bindAccessReq(); bindAiKey(); bindVip(); bindLibrary(); bindLearn(); bindStaff(); bindBackup(); if (S.view==="sync") { bindNajizSync(); bindMoenSync(); } bindMemos(); bindKpi(); bindContracts2(); bindPortal(); bindConflict(); bindChecklists(); bindTrust(); bindTime(); bindComms(); bindTasks(); bindWork(); bindClosed(); bindAssist(); bindNzPolicy(); bindOdLink(); bindStale(); bindRequests(); bindExtract(); bindLedger(); bindNzReqs(); bindFiling(); bindTracks(); bindCrm(); bindTrackSections(); nzEnforce();
   document.querySelectorAll("[data-ftab]").forEach(b=>b.onclick=()=>{ S.finTab=b.dataset.ftab; render(); });
   document.querySelectorAll("[data-onb]").forEach(b=>b.onclick=()=>{ const [v,t] = b.dataset.onb.split(":"); if (t) S.learnTab = t; go(v); });
   const ox = $("onbHide"); if (ox) ox.onclick = () => { try { localStorage.setItem("dq.onb", "1"); } catch {} S.onbHidden = true; render(); };
@@ -10768,7 +10921,7 @@ const H = (location.hash||"").slice(1); if (NAV_ALL.some(n=>n[0]===H)) S.view = 
   if (S.me.owner) db.collection("join").onSnapshot(q => { S.joinReqs = q.docs.map(d=>({...d.data(), uid:d.id})); refreshNames(S.joinReqs.map(r=>r.uid)); if (S.loaded) { renderNav(); soft(["staff"])(); } }, () => {});
   else if (S.me.uid) db.doc("join/"+S.me.uid).onSnapshot(s => { S.myJoin = s.exists ? s.data() : null; if (S.loaded && !S.me.allowed) render(); }, () => {});
 })();
-function foot(){ const m=S.meta; $("railFoot").innerHTML = `<span>${allCases().length} قضية في الديوان</span>${m?.najiz?.syncedAt?`<span>آخر تحديث من ناجز: ${fmtDate.format(D(m.najiz.syncedAt))}</span>`:""}`; }
+function foot(){ const m=S.meta; $("railFoot").innerHTML = `<span>${allCases().filter(c => !execParentOf(c)).length} قضية في الديوان</span>${m?.najiz?.syncedAt?`<span>آخر تحديث من ناجز: ${fmtDate.format(D(m.najiz.syncedAt))}</span>`:""}`; }
 })();
 </script>
 </body></html>
